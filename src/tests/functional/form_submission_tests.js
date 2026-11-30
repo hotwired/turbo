@@ -83,6 +83,36 @@ test("a page refresh does not abort an in-flight form submission", async ({ page
   await nextEventNamed(page, "turbo:load")
 })
 
+test("a superseded form submission's late response does not cancel the newer submission", async ({ page }) => {
+  await page.evaluate(() => {
+    const original = Response.prototype.text
+    let pending = true
+    Response.prototype.text = function() {
+      const promise = original.call(this)
+      if (!pending) return promise
+      pending = false
+      return promise.then((text) => new Promise((resolve) => {
+        document.addEventListener("turbo:submit-start", () => setTimeout(() => resolve(text), 0), { once: true })
+        setTimeout(() => resolve(text), 1500)
+      }))
+    }
+  })
+
+  const failures = []
+  page.on("requestfailed", (request) => {
+    if (new URL(request.url()).pathname == "/__turbo/redirect") failures.push(request.failure()?.errorText)
+  })
+
+  await page.click("#standard-post-form-submit")
+  await nextEventNamed(page, "turbo:submit-end")
+
+  await page.click("form[data-turbo-frame=_top] button")
+
+  await expect(page).toHaveURL(withPathname("/src/tests/fixtures/one.html"))
+  await expect(page.locator("h1")).toHaveText("One")
+  expect(failures).toEqual([])
+})
+
 test("a page refresh runs after a retained form submission has stopped", async ({ page }) => {
   await page.click("#standard form.no-content input[type=submit]")
   await nextEventNamed(page, "turbo:submit-end")
