@@ -170,6 +170,23 @@ test("reloads when turbo-visit-control setting is reload", async ({ page }) => {
   expect(reason).toEqual("turbo_visit_control_is_reload")
 })
 
+test("does not dispatch turbo:load for the current page before a turbo-visit-control reload", async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem("turboLoadUrls", "[]")
+    addEventListener("turbo:load", (event) => {
+      const urls = JSON.parse(localStorage.getItem("turboLoadUrls"))
+      urls.push(event.detail.url)
+      localStorage.setItem("turboLoadUrls", JSON.stringify(urls))
+    })
+  })
+
+  await page.click("#visit-control-reload-link")
+
+  await expect(page).toHaveURL(withPathname("/src/tests/fixtures/visit_control_reload.html"))
+  const urls = await page.evaluate(() => JSON.parse(localStorage.getItem("turboLoadUrls")))
+  expect(urls).toEqual([])
+})
+
 test("maintains scroll position before visit when turbo-visit-control setting is reload", async ({ page }) => {
   await scrollToSelector(page, "#below-the-fold-visit-control-reload-link")
   expect(await isScrolledToTop(page), "scrolled down").toEqual(false)
