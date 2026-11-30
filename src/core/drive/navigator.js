@@ -78,6 +78,7 @@ export class Navigator {
   async formSubmissionSucceededWithResponse(formSubmission, fetchResponse) {
     if (formSubmission == this.formSubmission) {
       const responseHTML = await fetchResponse.responseHTML
+      if (formSubmission != this.formSubmission) return
       if (responseHTML) {
         const shouldCacheSnapshot = formSubmission.isSafe
         if (!shouldCacheSnapshot) {
@@ -102,6 +103,7 @@ export class Navigator {
 
   async formSubmissionFailedWithResponse(formSubmission, fetchResponse) {
     const responseHTML = await fetchResponse.responseHTML
+    if (formSubmission != this.formSubmission) return
 
     if (responseHTML) {
       const snapshot = PageSnapshot.fromHTMLString(responseHTML)
