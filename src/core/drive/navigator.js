@@ -78,6 +78,11 @@ export class Navigator {
   async formSubmissionSucceededWithResponse(formSubmission, fetchResponse) {
     if (formSubmission == this.formSubmission) {
       const responseHTML = await fetchResponse.responseHTML
+      if (formSubmission != this.formSubmission) {
+        // The submission was superseded while its body was being read; the
+        // newer submission owns the page now.
+        return
+      }
       if (responseHTML) {
         const shouldCacheSnapshot = formSubmission.isSafe
         if (!shouldCacheSnapshot) {
@@ -102,6 +107,11 @@ export class Navigator {
 
   async formSubmissionFailedWithResponse(formSubmission, fetchResponse) {
     const responseHTML = await fetchResponse.responseHTML
+    if (formSubmission != this.formSubmission) {
+      // A superseded submission must not render its late error response over
+      // the newer submission's page.
+      return
+    }
 
     if (responseHTML) {
       const snapshot = PageSnapshot.fromHTMLString(responseHTML)
