@@ -46,6 +46,7 @@ export const Direction = {
 
 export class Visit {
   #documentIdentifier
+  #redirectedFromTiming
 
   identifier = uuid() // Required by turbo-ios
   timingMetrics = {}
@@ -111,6 +112,7 @@ export class Visit {
     this.direction = direction || Direction[action]
     this.refresh = refresh
     this.scroll = scroll
+    this.#redirectedFromTiming = options.redirectedFromTiming
   }
 
   get adapter() {
@@ -294,6 +296,7 @@ export class Visit {
         action: "replace",
         response: this.response,
         shouldCacheSnapshot: false,
+        redirectedFromTiming: this.getTimingMetrics(),
         willRender: false
       })
       this.followedRedirect = true
@@ -404,6 +407,10 @@ export class Visit {
 
   getTimingMetrics() {
     return { ...this.timingMetrics }
+  }
+
+  getPageLoadTimingMetrics() {
+    return { ...(this.#redirectedFromTiming ?? this.timingMetrics) }
   }
 
   // Private

@@ -298,7 +298,7 @@ export class Session {
   visitCompleted(visit) {
     this.view.unmarkVisitDirection()
     clearBusyState(document.documentElement)
-    this.notifyApplicationAfterPageLoad(visit.getTimingMetrics())
+    this.notifyApplicationAfterPageLoad(visit.getPageLoadTimingMetrics())
   }
 
   // Form submit observer delegate
