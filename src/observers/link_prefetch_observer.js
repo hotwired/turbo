@@ -3,6 +3,7 @@ import {
   dispatch,
   getMetaContent,
   findClosestRecursively,
+  findLinkFromClickTarget,
   getLinkHrefString
 } from "../util"
 
@@ -40,6 +41,10 @@ export class LinkPrefetchObserver {
       capture: true,
       passive: true
     })
+    this.eventTarget.removeEventListener("mousedown", this.#tryToPrefetchRequestOnPress, {
+      capture: true,
+      passive: true
+    })
 
     this.eventTarget.removeEventListener("turbo:before-fetch-request", this.#tryToUsePrefetchedRequest, true)
     this.eventTarget.removeEventListener("turbo:visit", this.#cancelPendingFetchRequests, true)
@@ -60,6 +65,10 @@ export class LinkPrefetchObserver {
       capture: true,
       passive: true
     })
+    this.eventTarget.addEventListener("mousedown", this.#tryToPrefetchRequestOnPress, {
+      capture: true,
+      passive: true
+    })
 
     this.eventTarget.addEventListener("turbo:before-fetch-request", this.#tryToUsePrefetchedRequest, true)
     this.eventTarget.addEventListener("turbo:visit", this.#cancelPendingFetchRequests, true)
@@ -67,30 +76,42 @@ export class LinkPrefetchObserver {
   }
 
   #tryToPrefetchRequest = (event) => {
-    if (getMetaContent("turbo-prefetch") === "false") return
-
     const target = event.target
     const isLink = target.matches && target.matches("a[href]:not([download])")
 
-    if (isLink && this.#isPrefetchable(target)) {
-      const link = target
-      const location = getLocationForLink(link)
+    if (isLink && prefetchTrigger(target) === "hover") this.#prefetch(target, { priority: "low" })
+  }
 
-      if (this.delegate.canPrefetchRequestToLocation(link, location)) {
-        this.#prefetchedLink = link
+  // A mouse press almost always ends in a click, so the request starts without the prefetch delay.
+  // Touch screens send mousedown only for a tap, right before its click, so a scroll never prefetches.
+  #tryToPrefetchRequestOnPress = (event) => {
+    const target = (event.composedPath && event.composedPath()[0]) || event.target
+    if (!isPlainPrimaryPress(event) || target.isContentEditable) return
 
-        const fetchRequest = new FetchRequest(
-          this,
-          FetchMethod.get,
-          location,
-          new URLSearchParams(),
-          target
-        )
+    const link = findLinkFromClickTarget(target)
+    if (link && prefetchTrigger(link) === "press") this.#prefetch(link, { delay: 0 })
+  }
 
-        fetchRequest.fetchOptions.priority = "low"
+  #prefetch(link, { delay, priority }) {
+    if (getMetaContent("turbo-prefetch") === "false") return
+    if (!this.#isPrefetchable(link)) return
 
-        prefetchCache.putLater(fetchRequest.url, fetchRequest, this.#cacheTtl)
-      }
+    const location = getLocationForLink(link)
+
+    if (this.delegate.canPrefetchRequestToLocation(link, location)) {
+      this.#prefetchedLink = link
+
+      const fetchRequest = new FetchRequest(
+        this,
+        FetchMethod.get,
+        location,
+        new URLSearchParams(),
+        link
+      )
+
+      if (priority) fetchRequest.fetchOptions.priority = priority
+
+      prefetchCache.putLater(fetchRequest.url, fetchRequest, this.#cacheTtl, delay)
     }
   }
 
@@ -196,6 +217,15 @@ export class LinkPrefetchObserver {
 
     return true
   }
+}
+
+const prefetchTrigger = (link) => {
+  const element = findClosestRecursively(link, '[data-turbo-prefetch="hover"], [data-turbo-prefetch="press"]')
+  return element ? element.getAttribute("data-turbo-prefetch") : "hover"
+}
+
+const isPlainPrimaryPress = (event) => {
+  return event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
 }
 
 const unfetchableLink = (link) => {

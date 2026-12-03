@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Press to Prefetch</title>
+    <script src="/dist/turbo.es2017-umd.js" data-turbo-track="reload"></script>
+    <script src="/src/tests/fixtures/test.js"></script>
+  </head>
+
+  <body data-turbo-prefetch="press">
+    <a href="/src/tests/fixtures/prefetched.html" id="anchor_for_prefetch">Press to prefetch me</a>
+    <a href="/src/tests/fixtures/prefetched.html" id="anchor_with_inner_elements">
+      <span>Press to prefetch me</span>
+    </a>
+    <a href="/src/tests/fixtures/prefetched.html" id="anchor_with_turbo_prefetch_false" data-turbo-prefetch="false">Won't prefetch when pressing me</a>
+    <nav data-turbo-prefetch="hover">
+      <a href="/src/tests/fixtures/prefetched.html" id="anchor_in_hover_region">Hover to prefetch me</a>
+    </nav>
+    <div contenteditable>
+      <a href="/src/tests/fixtures/prefetched.html" id="anchor_in_contenteditable">Won't prefetch when pressing me</a>
+    </div>
+    <shadow-link></shadow-link>
+    <script>
+      customElements.define("shadow-link", class extends HTMLElement {
+        connectedCallback() {
+          this.attachShadow({ mode: "open" }).innerHTML = `<a href="/src/tests/fixtures/prefetched.html" id="anchor_in_shadow_root">Press to prefetch me</a>`
+        }
+      })
+    </script>
+  </body>
+</html>
