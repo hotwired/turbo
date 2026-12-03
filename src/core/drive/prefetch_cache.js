@@ -26,14 +26,22 @@ class PrefetchCache extends LRUCache {
     this.#pausingRequests.delete(request)
   }
 
-  putLater(url, request, ttl) {
+  putLater(url, request, ttl, delay = this.prefetchDelay) {
     if (this.#pausingRequests.size > 0) return
 
-    this.#prefetchTimeout = setTimeout(() => {
-      request.perform()
-      this.put(url, request, ttl)
-      this.#prefetchTimeout = null
-    }, this.prefetchDelay)
+    if (delay > 0) {
+      this.#prefetchTimeout = setTimeout(() => {
+        this.#perform(url, request, ttl)
+        this.#prefetchTimeout = null
+      }, delay)
+    } else {
+      this.#perform(url, request, ttl)
+    }
+  }
+
+  #perform(url, request, ttl) {
+    request.perform()
+    this.put(url, request, ttl)
   }
 
   put(url, request, ttl = cacheTtl) {

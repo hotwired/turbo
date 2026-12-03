@@ -546,6 +546,110 @@ for (const [target, selector] of [
   })
 }
 
+test("in a data-turbo-prefetch=press element, it prefetches on mouse down without the prefetch delay", async ({ page }) => {
+  await goTo({ page, path: "/press_to_prefetch.html" })
+  await page.clock.install()
+  await page.clock.pauseAt(Date.now() + 1000)
+  await page.hover("#anchor_for_prefetch")
+
+  const request = page.waitForRequest("**/src/tests/fixtures/prefetched.html")
+  await page.mouse.down()
+
+  const headers = (await request).headers()
+  expect(headers["x-sec-purpose"]).toEqual("prefetch")
+})
+
+test("in a data-turbo-prefetch=press element, the click follows the link with the request its press started", async ({ page }) => {
+  await goTo({ page, path: "/press_to_prefetch.html" })
+  await page.hover("#anchor_for_prefetch")
+
+  const request = page.waitForRequest("**/src/tests/fixtures/prefetched.html")
+  await page.mouse.down()
+  await request
+
+  await assertRequestNotMade(page, async () => {
+    await page.mouse.up()
+    await nextBeat()
+  })
+
+  await expect(page).toHaveTitle("Prefetched Page")
+})
+
+test("in a data-turbo-prefetch=press element, a tap follows the link with a single request", async ({ page }) => {
+  await goTo({ page, path: "/press_to_prefetch.html" })
+
+  const requests = []
+  page.on("request", (request) => {
+    if (request.url().endsWith("/src/tests/fixtures/prefetched.html")) requests.push(request)
+  })
+  await page.locator("#anchor_for_prefetch").tap()
+
+  await expect(page).toHaveTitle("Prefetched Page")
+  expect(requests.length).toEqual(1)
+})
+
+for (const selector of ["#anchor_with_inner_elements span", "#anchor_in_shadow_root"]) {
+  test(`in a data-turbo-prefetch=press element, it prefetches on a press on ${selector}`, async ({ page }) => {
+    await goTo({ page, path: "/press_to_prefetch.html" })
+    await page.hover(selector)
+
+    await assertRequestMade(page, async () => {
+      await page.mouse.down()
+      await sleep(50)
+    })
+  })
+}
+
+test("in a data-turbo-prefetch=press element, it doesn't prefetch on hover", async ({ page }) => {
+  await goTo({ page, path: "/press_to_prefetch.html" })
+  await assertNotPrefetchedOnHover({ page, selector: "#anchor_for_prefetch" })
+})
+
+test("in a data-turbo-prefetch=hover element inside a data-turbo-prefetch=press element, it prefetches on hover", async ({ page }) => {
+  await goTo({ page, path: "/press_to_prefetch.html" })
+  await assertPrefetchedOnHover({ page, selector: "#anchor_in_hover_region" })
+})
+
+for (const [description, press] of [
+  ["a secondary button press", (page) => page.mouse.down({ button: "right" })],
+  ["a press with a modifier key", async (page) => {
+    await page.keyboard.down("Shift")
+    await page.mouse.down()
+  }]
+]) {
+  test(`in a data-turbo-prefetch=press element, it doesn't prefetch on ${description}`, async ({ page }) => {
+    await goTo({ page, path: "/press_to_prefetch.html" })
+    await page.hover("#anchor_for_prefetch")
+
+    await assertRequestNotMade(page, async () => {
+      await press(page)
+      await sleep(150)
+    })
+  })
+}
+
+for (const selector of ["#anchor_in_contenteditable", "#anchor_with_turbo_prefetch_false"]) {
+  test(`in a data-turbo-prefetch=press element, it doesn't prefetch on a press on ${selector}`, async ({ page }) => {
+    await goTo({ page, path: "/press_to_prefetch.html" })
+    await page.hover(selector)
+
+    await assertRequestNotMade(page, async () => {
+      await page.mouse.down()
+      await sleep(150)
+    })
+  })
+}
+
+test("in a data-turbo-prefetch=press element on a hover page, it prefetches on press but not on hover", async ({ page }) => {
+  await goTo({ page, path: "/hover_to_prefetch.html" })
+  await assertNotPrefetchedOnHover({ page, selector: "#anchor_in_press_region" })
+
+  await assertRequestMade(page, async () => {
+    await page.mouse.down()
+    await sleep(50)
+  })
+})
+
 const assertPrefetchedOnHover = async ({ page, selector, callback }) => {
   await assertRequestMade(page, async () => {
     await hoverSelector({ page, selector })
