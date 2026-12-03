@@ -609,7 +609,7 @@ export class FrameController {
     const frameSelector = `#${CSS.escape(this.id)}`
     const cachedFrame = proposedVisit.snapshot.element.querySelector(frameSelector)
     if (cachedFrame && proposedVisit.previousFrameElement) {
-      cachedFrame.replaceChildren(...proposedVisit.previousFrameElement.children)
+      cachedFrame.replaceChildren(...proposedVisit.previousFrameElement.childNodes)
     }
     delete proposedVisit.previousFrameElement
 
