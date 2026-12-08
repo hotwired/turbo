@@ -88,6 +88,24 @@ test("visiting a location served with an unknown non-HTML content type", async (
   expect(await visitAction(page)).toEqual("load")
 })
 
+test("visiting a location with an uppercase unvisitable extension", async ({ page }) => {
+  const requestedUrls = []
+  page.on('request', (req) => { requestedUrls.push([req.resourceType(), req.url()]) })
+
+  const urlBeforeVisit = page.url()
+  await visitLocation(page, "/__turbo/file.SVG")
+  await nextBeat()
+
+  // The extension matches ".svg" in the unvisitableExtensions set regardless of case, so Turbo
+  // skips the fetch and lets the browser load the location directly
+  expect(requestedUrls).toEqual([
+    ["document", "http://localhost:9000/__turbo/file.SVG"]
+  ])
+
+  await expect(page).not.toHaveURL(urlBeforeVisit)
+  expect(await visitAction(page)).toEqual("load")
+})
+
 test("visiting a location served with an unknown non-HTML content type added to the unvisitableExtensions set", async ({ page }) => {
   const requestedUrls = []
   page.on('request', (req) => { requestedUrls.push([req.resourceType(), req.url()]) })

@@ -288,6 +288,13 @@ router.get("/file.unknown_svg", (request, response) => {
   response.sendFile(path.join(__dirname, "../../src/tests/fixtures/svg.svg"))
 })
 
+router.get("/file.SVG", (request, response) => {
+  response.set({
+    "Content-Type": "image/svg+xml"
+  })
+  response.sendFile(path.join(__dirname, "../../src/tests/fixtures/svg.svg"))
+})
+
 router.get("/file.unknown_html", (request, response) => {
   response.set({
     "Content-Type": "text/html"
