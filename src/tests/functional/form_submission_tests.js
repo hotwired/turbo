@@ -120,6 +120,27 @@ test("form submission with confirmation confirmed", async ({ page }) => {
   await expect(page).toHaveURL(withPathname("/src/tests/fixtures/one.html"))
 })
 
+for (const method of ["get", "post"]) {
+  test(`${method.toUpperCase()} form submission includes fields added during confirmation`, async ({ page }) => {
+    await page.evaluate((method) => {
+      document.getElementById("secondary_submitter").formMethod = method
+      window.Turbo.config.forms.confirm = async (_message, form) => {
+        const input = document.createElement("input")
+        input.type = "hidden"
+        input.name = "confirmed"
+        input.value = "yes"
+        form.append(input)
+        return true
+      }
+    }, method)
+
+    await page.click("#standard form.confirm #secondary_submitter")
+
+    await expect(page).toHaveURL(withSearchParam("confirmed", ["yes"]))
+    await expect(page).toHaveURL(withSearchParam("greeting", ["secondary_submitter"]))
+  })
+}
+
 test("form submission with confirmation cancelled", async ({ page }) => {
   page.on("dialog", (alert) => {
     expect(alert.message()).toEqual("Are you sure?")

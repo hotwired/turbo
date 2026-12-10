@@ -30,13 +30,12 @@ export class FormSubmission {
   constructor(delegate, formElement, submitter, mustRedirect = false) {
     const method = getMethod(formElement, submitter)
     const action = getAction(getFormAction(formElement, submitter), method)
-    const body = buildFormData(formElement, submitter)
     const enctype = getEnctype(formElement, submitter)
 
     this.delegate = delegate
     this.formElement = formElement
     this.submitter = submitter
-    this.fetchRequest = new FetchRequest(this, method, action, body, formElement, enctype)
+    this.fetchRequest = new FetchRequest(this, method, action, null, formElement, enctype)
     this.mustRedirect = mustRedirect
   }
 
@@ -91,6 +90,7 @@ export class FormSubmission {
 
     if (this.state == initialized) {
       this.state = requesting
+      this.fetchRequest.setRequestBody(buildFormData(this.formElement, this.submitter))
       return this.fetchRequest.perform()
     }
   }

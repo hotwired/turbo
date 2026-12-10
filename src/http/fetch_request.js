@@ -49,21 +49,20 @@ export class FetchRequest {
   #adoptedRequest = null
 
   constructor(delegate, method, location, requestBody = new URLSearchParams(), target = null, enctype = FetchEnctype.urlEncoded) {
-    const [url, body] = buildResourceAndBody(expandURL(location), method, requestBody, enctype)
-
     this.delegate = delegate
-    this.url = url
+    this.url = expandURL(location)
     this.target = target
     this.fetchOptions = {
       credentials: "same-origin",
       redirect: "follow",
       method: method.toUpperCase(),
       headers: { ...this.defaultHeaders },
-      body: body,
+      body: null,
       signal: this.abortSignal,
       referrer: this.delegate.referrer?.href
     }
     this.enctype = enctype
+    if (requestBody) this.setRequestBody(requestBody)
   }
 
   get method() {
@@ -76,11 +75,8 @@ export class FetchRequest {
 
     this.url.search = ""
 
-    const [url, body] = buildResourceAndBody(this.url, fetchMethod, fetchBody, this.enctype)
-
-    this.url = url
-    this.fetchOptions.body = body
     this.fetchOptions.method = fetchMethod.toUpperCase()
+    this.setRequestBody(fetchBody)
   }
 
   get headers() {
@@ -113,6 +109,12 @@ export class FetchRequest {
 
   get entries() {
     return this.body ? Array.from(this.body.entries()) : []
+  }
+
+  setRequestBody(requestBody) {
+    const [url, body] = buildResourceAndBody(this.url, this.method, requestBody, this.enctype)
+    this.url = url
+    this.fetchOptions.body = body
   }
 
   cancel() {
