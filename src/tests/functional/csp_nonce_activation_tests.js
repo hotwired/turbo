@@ -14,3 +14,12 @@ test("activating scripts respects CSP nonces during a Turbo visit", async ({ pag
   await expect(page.locator("#body-nonce-script")).toHaveJSProperty("nonce", "explicit-test-nonce")
   expect(await page.evaluate(() => window.skippedScriptExecuted)).toBeUndefined()
 })
+
+test("a script in a stream template keeps the CSP nonce and runs", async ({ page }) => {
+  await page.goto("/__turbo/csp_nonce/stream")
+  await page.waitForFunction(() => window.Turbo)
+  await page.click("#submit")
+
+  await expect(page.locator("#log")).toContainText("streamed")
+  await expect.poll(() => page.evaluate(() => window.streamScriptRan)).toBe(true)
+})

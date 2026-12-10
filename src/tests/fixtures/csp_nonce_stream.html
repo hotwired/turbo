@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="csp-nonce" content="turbo-test-nonce">
+    <title>CSP nonce stream</title>
+    <script nonce="turbo-test-nonce" src="/dist/turbo.es2017-umd.js" data-turbo-track="reload"></script>
+  </head>
+  <body>
+    <h1>Stream</h1>
+    <form action="/__turbo/csp_nonce/stream" method="post">
+      <button id="submit">Stream</button>
+    </form>
+    <div id="log"></div>
+  </body>
+</html>

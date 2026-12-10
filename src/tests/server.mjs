@@ -140,6 +140,25 @@ for (const name of ["source", "destination"]) {
   })
 }
 
+router.get("/csp_nonce/stream", (_request, response) => {
+  response.set("Content-Security-Policy", "script-src 'nonce-turbo-test-nonce'; style-src 'unsafe-inline'")
+  response.sendFile(path.join(__dirname, "fixtures/csp_nonce_stream.html"))
+})
+
+router.post("/csp_nonce/stream", (_request, response) => {
+  response
+    .type("text/vnd.turbo-stream.html")
+    .set("Content-Security-Policy", "script-src 'nonce-turbo-test-nonce'")
+    .send(`
+      <turbo-stream action="append" target="log">
+        <template>
+          <script>window.streamScriptRan = true</script>
+          <p>streamed</p>
+        </template>
+      </turbo-stream>
+    `)
+})
+
 router.get("/content_security_policy/:policy", (request, response) => {
   const base = "default-src 'none'; script-src 'self'; connect-src 'self'"
   const policies = {
