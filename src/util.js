@@ -7,8 +7,8 @@ export function activateScriptElement(element) {
     createdScriptElement.textContent = element.textContent
     createdScriptElement.async = false
     copyElementAttributes(createdScriptElement, element)
-    if (cspNonce && !createdScriptElement.nonce) {
-      createdScriptElement.nonce = cspNonce
+    if (cspNonce && !createdScriptElement.getAttribute("nonce")) {
+      createdScriptElement.setAttribute("nonce", cspNonce)
     }
     return createdScriptElement
   }
