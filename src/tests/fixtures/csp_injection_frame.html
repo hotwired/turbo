@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="csp-nonce" content="page-nonce">
+    <title>CSP injection frame</title>
+  </head>
+  <body>
+    <turbo-frame id="frame">
+      <p id="frame-loaded">Frame loaded</p>
+      <script nonce="page-nonce">window.frameTrustedRan = true</script>
+      <script>window.frameInjectedRan = true</script>
+    </turbo-frame>
+  </body>
+</html>
