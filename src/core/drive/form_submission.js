@@ -1,8 +1,9 @@
-import { FetchRequest, FetchMethod, fetchMethodFromString, fetchEnctypeFromString, isSafe } from "../../http/fetch_request"
+import { FetchRequest, FetchMethod, fetchMethodFromString, fetchEnctypeFromString, isSafe, setFetchRequestBody } from "../../http/fetch_request"
 import { expandURL } from "../url"
 import { clearBusyState, dispatch, getAttribute, getMetaContent, hasAttribute, markAsBusy } from "../../util"
 import { StreamMessage } from "../streams/stream_message"
 import { prefetchCache } from "./prefetch_cache"
+import { config } from "../config"
 
 export const FormSubmissionState = {
   initialized: "initialized",
@@ -22,20 +23,19 @@ export const FormEnctype = {
 export class FormSubmission {
   state = FormSubmissionState.initialized
 
-  static confirmMethod(message, _element, _submitter) {
+  static confirmMethod(message) {
     return Promise.resolve(confirm(message))
   }
 
   constructor(delegate, formElement, submitter, mustRedirect = false) {
     const method = getMethod(formElement, submitter)
     const action = getAction(getFormAction(formElement, submitter), method)
-    const body = buildFormData(formElement, submitter)
     const enctype = getEnctype(formElement, submitter)
 
     this.delegate = delegate
     this.formElement = formElement
     this.submitter = submitter
-    this.fetchRequest = new FetchRequest(this, method, action, body, formElement, enctype)
+    this.fetchRequest = new FetchRequest(this, method, action, undefined, formElement, enctype)
     this.mustRedirect = mustRedirect
   }
 
@@ -78,7 +78,11 @@ export class FormSubmission {
     const confirmationMessage = getAttribute("data-turbo-confirm", this.submitter, this.formElement)
 
     if (typeof confirmationMessage === "string") {
-      const answer = await FormSubmission.confirmMethod(confirmationMessage, this.formElement, this.submitter)
+      const confirmMethod = typeof config.forms.confirm === "function" ?
+        config.forms.confirm :
+        FormSubmission.confirmMethod
+
+      const answer = await confirmMethod(confirmationMessage, this.formElement, this.submitter)
       if (!answer) {
         return
       }
@@ -86,6 +90,10 @@ export class FormSubmission {
 
     if (this.state == initialized) {
       this.state = requesting
+      const body = buildFormData(this.formElement, this.submitter)
+      if (this.state != requesting) return
+
+      setFetchRequestBody(this.fetchRequest, body)
       return this.fetchRequest.perform()
     }
   }
@@ -114,9 +122,11 @@ export class FormSubmission {
     }
   }
 
-  requestStarted(_request) {
+  requestStarted(request) {
+    this.delegate.formSubmissionWillStart?.(this)
     this.state = FormSubmissionState.waiting
-    this.submitter?.setAttribute("disabled", "")
+    if (!request.isSafe) prefetchCache.pause(request)
+    if (this.submitter) config.forms.submitter.beforeSubmit(this.submitter)
     this.setSubmitsWith()
     markAsBusy(this.formElement)
     dispatch("turbo:submit-start", {
@@ -130,6 +140,10 @@ export class FormSubmission {
     prefetchCache.clear()
 
     this.result = { success: response.succeeded, fetchResponse: response }
+
+    if (response.succeeded && !this.isSafe && response.contentType?.startsWith(StreamMessage.contentType)) {
+      this.delegate.formSubmissionSucceededWithStreamResponse?.(this, response)
+    }
   }
 
   requestSucceededWithResponse(request, response) {
@@ -160,9 +174,10 @@ export class FormSubmission {
     this.delegate.formSubmissionErrored(this, error)
   }
 
-  requestFinished(_request) {
+  requestFinished(request) {
     this.state = FormSubmissionState.stopped
-    this.submitter?.removeAttribute("disabled")
+    prefetchCache.resume(request)
+    if (this.submitter) config.forms.submitter.afterSubmit(this.submitter)
     this.resetSubmitterText()
     clearBusyState(this.formElement)
     dispatch("turbo:submit-end", {
