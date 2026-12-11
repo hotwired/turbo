@@ -88,22 +88,22 @@ test("visiting a location served with an unknown non-HTML content type", async (
   expect(await visitAction(page)).toEqual("load")
 })
 
-test("visiting a location with an uppercase unvisitable extension", async ({ page }) => {
-  const requestedUrls = []
-  page.on('request', (req) => { requestedUrls.push([req.resourceType(), req.url()]) })
+test("an uppercase unvisitable extension skips prefetch and uses native navigation", async ({ page }) => {
+  const url = new URL("/__turbo/file.SVG", page.url()).href
+  const link = page.locator("#same-origin-link")
+  await link.evaluate((element, url) => { element.href = url }, url)
+  await page.clock.install()
 
-  const urlBeforeVisit = page.url()
-  await visitLocation(page, "/__turbo/file.SVG")
-  await nextBeat()
+  const requestTypes = []
+  page.on("request", (request) => {
+    if (request.url() === url) requestTypes.push(request.resourceType())
+  })
 
-  // The extension matches ".svg" in the unvisitableExtensions set regardless of case, so Turbo
-  // skips the fetch and lets the browser load the location directly
-  expect(requestedUrls).toEqual([
-    ["document", "http://localhost:9000/__turbo/file.SVG"]
-  ])
+  await link.hover()
+  await page.clock.runFor(1000)
+  await Promise.all([page.waitForURL(url), visitLocation(page, url)])
 
-  await expect(page).not.toHaveURL(urlBeforeVisit)
-  expect(await visitAction(page)).toEqual("load")
+  expect(requestTypes).toEqual(["document"])
 })
 
 test("visiting a location served with an unknown non-HTML content type added to the unvisitableExtensions set", async ({ page }) => {
