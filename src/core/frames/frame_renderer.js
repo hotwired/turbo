@@ -1,11 +1,9 @@
-import { activateScriptElement, nextRepaint } from "../../util"
+import { activateScriptElement, nextRepaint, replaceElementContents } from "../../util"
 import { Renderer } from "../renderer"
 
 export class FrameRenderer extends Renderer {
   static renderElement(currentElement, newElement) {
-    const sourceRange = newElement.ownerDocument.createRange()
-    sourceRange.selectNodeContents(newElement)
-    currentElement.replaceChildren(sourceRange.extractContents())
+    replaceElementContents(currentElement, newElement)
   }
 
   constructor(delegate, currentSnapshot, newSnapshot, renderElement, isPreview, willRender = true) {

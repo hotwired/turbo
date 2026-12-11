@@ -49,6 +49,52 @@ test("Back from frame-load preserves both promoted history snapshots", async ({ 
   await expectHistoryPage(page, sourcePath, "Frames: #frame")
 })
 
+for (const { kind, html } of [
+  { kind: "plain text", html: "Original text" },
+  { kind: "mixed content", html: "Before <strong>emphasis</strong> after" }
+]) {
+  test(`Back restores a promoted frame containing ${kind}`, async ({ page }) => {
+    await page.locator("#frame").evaluate((frame, content) => frame.innerHTML = content, html)
+    const originRequests = []
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === sourcePath) originRequests.push(request.url())
+    })
+
+    await page.locator("#link-outside-frame-action-advance").evaluate((link) => link.click())
+    await expectHistoryPage(page, framePath, "Frame: Loaded")
+
+    await page.waitForFunction((path) => {
+      return !!window.Turbo.session.view.snapshotCache.get(new URL(path, location.href))
+    }, sourcePath)
+    await page.goBack()
+    await waitForPageLoad(page, sourcePath)
+
+    await expect(page).toHaveURL(new URL(sourcePath, page.url()).href)
+    expect(await page.locator("#frame").innerHTML()).toBe(html)
+    expect(await page.evaluate(() => window.frameHistoryDocument === document)).toEqual(true)
+    expect(originRequests).toEqual([])
+  })
+}
+
+test("promoted frame history prepares snapshots without invoking a custom frame renderer", async ({ page }) => {
+  await page.evaluate(() => {
+    const { FrameRenderer } = window.Turbo
+    const originalRender = FrameRenderer.renderElement
+    window.frameRenderConnections = []
+    FrameRenderer.renderElement = (currentElement, newElement) => {
+      if (currentElement.id === "frame") window.frameRenderConnections.push(currentElement.isConnected)
+      return originalRender(currentElement, newElement)
+    }
+  })
+
+  await page.locator("#link-outside-frame-action-advance").evaluate((link) => link.click())
+  await expectHistoryPage(page, framePath, "Frame: Loaded")
+  await page.goBack()
+  await expectHistoryPage(page, sourcePath, "Frames: #frame")
+
+  expect(await page.evaluate(() => window.frameRenderConnections)).toEqual([true])
+})
+
 test("a bare frame src write after promotion does not inherit its history action", async ({ page }) => {
   await page.locator("#link-outside-frame-action-advance").evaluate((link) => link.click())
   await expectHistoryPage(page, framePath, "Frame: Loaded")
