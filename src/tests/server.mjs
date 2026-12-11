@@ -140,6 +140,25 @@ for (const name of ["source", "destination"]) {
   })
 }
 
+for (const name of ["source", "destination", "frame"]) {
+  router.get(`/csp_injection/${name}`, (_request, response) => {
+    response.set("Content-Security-Policy", "script-src 'nonce-page-nonce'; style-src 'unsafe-inline'")
+    response.sendFile(path.join(__dirname, `fixtures/csp_injection_${name}.html`))
+  })
+}
+
+router.post("/csp_injection/stream", (_request, response) => {
+  response.type("text/vnd.turbo-stream.html").send(`
+    <turbo-stream action="append" target="log">
+      <template>
+        <p id="streamed">Streamed</p>
+        <script nonce="page-nonce">window.streamTrustedRan = true</script>
+        <script>window.streamInjectedRan = true</script>
+      </template>
+    </turbo-stream>
+  `)
+})
+
 router.get("/content_security_policy/:policy", (request, response) => {
   const base = "default-src 'none'; script-src 'self'; connect-src 'self'"
   const policies = {
