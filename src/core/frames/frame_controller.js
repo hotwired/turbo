@@ -20,7 +20,7 @@ import { FormSubmitObserver } from "../../observers/form_submit_observer"
 import { FrameView } from "./frame_view"
 import { LinkInterceptor } from "./link_interceptor"
 import { FormLinkClickObserver } from "../../observers/form_link_click_observer"
-import { FrameRenderer } from "./frame_renderer"
+import { FrameRenderer, replaceFrameContents } from "./frame_renderer"
 import { MorphingFrameRenderer } from "./morphing_frame_renderer"
 import { session } from "../index"
 import { StreamMessage } from "../streams/stream_message"
@@ -609,7 +609,7 @@ export class FrameController {
     const frameSelector = `#${CSS.escape(this.id)}`
     const cachedFrame = proposedVisit.snapshot.element.querySelector(frameSelector)
     if (cachedFrame && proposedVisit.previousFrameElement) {
-      FrameRenderer.renderElement(cachedFrame, proposedVisit.previousFrameElement)
+      replaceFrameContents(cachedFrame, proposedVisit.previousFrameElement)
     }
     delete proposedVisit.previousFrameElement
 

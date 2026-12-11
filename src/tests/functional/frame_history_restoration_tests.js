@@ -76,6 +76,25 @@ for (const { kind, html } of [
   })
 }
 
+test("promoted frame history prepares snapshots without invoking a custom frame renderer", async ({ page }) => {
+  await page.evaluate(() => {
+    const { FrameRenderer } = window.Turbo
+    const originalRender = FrameRenderer.renderElement
+    window.frameRenderConnections = []
+    FrameRenderer.renderElement = (currentElement, newElement) => {
+      if (currentElement.id === "frame") window.frameRenderConnections.push(currentElement.isConnected)
+      return originalRender(currentElement, newElement)
+    }
+  })
+
+  await page.locator("#link-outside-frame-action-advance").evaluate((link) => link.click())
+  await expectHistoryPage(page, framePath, "Frame: Loaded")
+  await page.goBack()
+  await expectHistoryPage(page, sourcePath, "Frames: #frame")
+
+  expect(await page.evaluate(() => window.frameRenderConnections)).toEqual([true])
+})
+
 test("a bare frame src write after promotion does not inherit its history action", async ({ page }) => {
   await page.locator("#link-outside-frame-action-advance").evaluate((link) => link.click())
   await expectHistoryPage(page, framePath, "Frame: Loaded")
