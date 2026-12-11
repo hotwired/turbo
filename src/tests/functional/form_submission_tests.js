@@ -120,6 +120,44 @@ test("form submission with confirmation confirmed", async ({ page }) => {
   await expect(page).toHaveURL(withPathname("/src/tests/fixtures/one.html"))
 })
 
+for (const method of ["get", "post"]) {
+  test(`${method.toUpperCase()} form submission includes fields added during confirmation`, async ({ page }) => {
+    await page.evaluate((method) => {
+      document.getElementById("secondary_submitter").formMethod = method
+      window.Turbo.config.forms.confirm = async (_message, form) => {
+        const input = document.createElement("input")
+        input.type = "hidden"
+        input.name = "confirmed"
+        input.value = "yes"
+        form.append(input)
+        return true
+      }
+    }, method)
+
+    await page.click("#standard form.confirm #secondary_submitter")
+
+    await expect(page).toHaveURL(withSearchParam("confirmed", ["yes"]))
+    await expect(page).toHaveURL(withSearchParam("greeting", ["secondary_submitter"]))
+  })
+}
+
+test("does not start a confirmed submission replaced while collecting form data", async ({ page }) => {
+  await page.evaluate(() => {
+    const confirmedForm = document.querySelector("#standard form.confirm")
+    const replacementForm = document.querySelector("#standard form[data-turbo-frame=_top]")
+    window.Turbo.config.forms.confirm = () => Promise.resolve(true)
+    window.confirmedRequests = 0
+
+    confirmedForm.addEventListener("formdata", () => replacementForm.requestSubmit(), { once: true })
+    confirmedForm.addEventListener("turbo:before-fetch-request", () => window.confirmedRequests++)
+  })
+
+  await page.click("#standard form.confirm input[type=submit]")
+
+  await expect(page).toHaveURL(withPathname("/src/tests/fixtures/one.html"))
+  expect(await page.evaluate(() => window.confirmedRequests)).toBe(0)
+})
+
 test("form submission with confirmation cancelled", async ({ page }) => {
   page.on("dialog", (alert) => {
     expect(alert.message()).toEqual("Are you sure?")

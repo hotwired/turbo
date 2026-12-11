@@ -170,6 +170,23 @@ test("reloads when turbo-visit-control setting is reload", async ({ page }) => {
   expect(reason).toEqual("turbo_visit_control_is_reload")
 })
 
+test("does not dispatch turbo:load for the current page before a turbo-visit-control reload", async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem("turboLoadUrls", "[]")
+    addEventListener("turbo:load", (event) => {
+      const urls = JSON.parse(localStorage.getItem("turboLoadUrls"))
+      urls.push(event.detail.url)
+      localStorage.setItem("turboLoadUrls", JSON.stringify(urls))
+    })
+  })
+
+  await page.click("#visit-control-reload-link")
+
+  await expect(page).toHaveURL(withPathname("/src/tests/fixtures/visit_control_reload.html"))
+  const urls = await page.evaluate(() => JSON.parse(localStorage.getItem("turboLoadUrls")))
+  expect(urls).toEqual([])
+})
+
 test("maintains scroll position before visit when turbo-visit-control setting is reload", async ({ page }) => {
   await scrollToSelector(page, "#below-the-fold-visit-control-reload-link")
   expect(await isScrolledToTop(page), "scrolled down").toEqual(false)
@@ -280,6 +297,15 @@ test("keeps the contents of noscript elements as text after navigation", async (
   expect(await page.locator("#lazy-load-noscript").textContent()).toContain("<img")
 })
 
+test("keeps permanent elements inside noscript elements as fallback text", async ({ page }) => {
+  await page.click("#body-noscript-tracking-link")
+  await nextEventNamed(page, "turbo:render")
+
+  expect(await page.locator("#permanent-noscript").textContent()).toContain(
+    '<div id="permanent" data-turbo-permanent="">Fallback content</div>'
+  )
+})
+
 test("does not evaluate stylesheet elements inside noscript elements with mixed content", async ({ page }) => {
   await page.click("#body-noscript-content-link")
   await nextEventNamed(page, "turbo:render")
@@ -310,6 +336,43 @@ test("does not load images inside noscript elements", async ({ page }) => {
   const requests = await visitAndCollectNoscriptRequests(page)
 
   expect(requests.filter((path) => path.endsWith("?noscript-tracking-pixel"))).toEqual([])
+})
+
+test("keeps noscript contents inert when rendering an error response", async ({ page }) => {
+  await page.route("**/nonexistent", (route) => route.fulfill({
+    status: 500,
+    contentType: "text/html",
+    body: `<!DOCTYPE html>
+      <html>
+        <head>
+          <noscript id="error-head-noscript">
+            <style>body { --black-if-noscript-evaluated: black }</style>
+          </noscript>
+        </head>
+        <body>
+          <h1>Error</h1>
+          <noscript id="error-body-noscript">
+            <style>body { --black-if-noscript-evaluated: black }</style>
+            <img src="/src/tests/fixtures/svg.svg?noscript-error-pixel" alt="">
+          </noscript>
+          <svg><noscript><rect width="1" height="1" /></noscript></svg>
+        </body>
+      </html>`
+  }))
+
+  const requests = []
+  page.on("request", (request) => {
+    if (new URL(request.url()).search === "?noscript-error-pixel") requests.push(request.url())
+  })
+
+  await page.click("#nonexistent-link")
+  await nextEventNamed(page, "turbo:render")
+
+  expect(await isNoscriptStylesheetEvaluated(page)).toEqual(false)
+  expect(await page.locator("#error-head-noscript").textContent()).toContain("<style>")
+  expect(await page.locator("#error-body-noscript").textContent()).toContain("<img")
+  expect(await page.locator("svg noscript rect").count()).toEqual(1)
+  expect(requests).toEqual([])
 })
 
 test("waits for CSS to be loaded before rendering", async ({ page }) => {

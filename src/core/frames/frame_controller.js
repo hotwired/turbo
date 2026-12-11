@@ -11,7 +11,8 @@ import {
   uuid,
   getHistoryMethodForAction,
   getVisitAction,
-  removeTemporaryElementsFrom
+  removeTemporaryElementsFrom,
+  replaceElementContents
 } from "../../util"
 import { FormSubmission, FormSubmissionState } from "../drive/form_submission"
 import { Snapshot } from "../snapshot"
@@ -609,7 +610,7 @@ export class FrameController {
     const frameSelector = `#${CSS.escape(this.id)}`
     const cachedFrame = proposedVisit.snapshot.element.querySelector(frameSelector)
     if (cachedFrame && proposedVisit.previousFrameElement) {
-      cachedFrame.replaceChildren(...proposedVisit.previousFrameElement.children)
+      replaceElementContents(cachedFrame, proposedVisit.previousFrameElement)
     }
     delete proposedVisit.previousFrameElement
 

@@ -281,7 +281,7 @@ router.get("/frame-navigation/empty-head-fragment", (_request, response) => {
   response.type("html").send('<turbo-frame id="empty-head"><h2>Frame updated</h2></turbo-frame>')
 })
 
-router.get("/file.unknown_svg", (request, response) => {
+router.get(["/file.unknown_svg", "/file.SVG"], (request, response) => {
   response.set({
     "Content-Type": "image/svg+xml"
   })

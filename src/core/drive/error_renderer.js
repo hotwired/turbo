@@ -1,4 +1,4 @@
-import { activateScriptElement } from "../../util"
+import { activateScriptElement, deactivateNoscriptElements } from "../../util"
 import { Renderer } from "../renderer"
 
 export class ErrorRenderer extends Renderer {
@@ -16,6 +16,8 @@ export class ErrorRenderer extends Renderer {
 
   replaceHeadAndBody() {
     const { documentElement, head } = document
+    deactivateNoscriptElements(this.newHead)
+    deactivateNoscriptElements(this.newElement)
     documentElement.replaceChild(this.newHead, head)
     this.renderElement(this.currentElement, this.newElement)
   }
