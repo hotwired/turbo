@@ -219,6 +219,12 @@ export function elementIsStylesheet(element) {
     (element.localName === "link" && element.relList.contains("stylesheet"))
 }
 
+export function replaceElementContents(destination, source) {
+  const sourceRange = source.ownerDocument.createRange()
+  sourceRange.selectNodeContents(source)
+  destination.replaceChildren(sourceRange.extractContents())
+}
+
 export function elementIsFocusable(element) {
   const inertDisabledOrHidden = "[inert], :disabled, [hidden], details:not([open]), dialog:not([open])"
 

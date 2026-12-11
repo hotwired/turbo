@@ -1,9 +1,9 @@
-import { activateScriptElement, nextRepaint } from "../../util"
+import { activateScriptElement, nextRepaint, replaceElementContents } from "../../util"
 import { Renderer } from "../renderer"
 
 export class FrameRenderer extends Renderer {
   static renderElement(currentElement, newElement) {
-    replaceFrameContents(currentElement, newElement)
+    replaceElementContents(currentElement, newElement)
   }
 
   constructor(delegate, currentSnapshot, newSnapshot, renderElement, isPreview, willRender = true) {
@@ -56,12 +56,6 @@ export class FrameRenderer extends Renderer {
   get newScriptElements() {
     return this.currentElement.querySelectorAll("script")
   }
-}
-
-export function replaceFrameContents(currentElement, newElement) {
-  const sourceRange = newElement.ownerDocument.createRange()
-  sourceRange.selectNodeContents(newElement)
-  currentElement.replaceChildren(sourceRange.extractContents())
 }
 
 function readScrollLogicalPosition(value, defaultValue) {
