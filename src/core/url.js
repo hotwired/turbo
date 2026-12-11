@@ -30,7 +30,14 @@ export function isPrefixedBy(baseURL, url) {
 }
 
 export function locationIsVisitable(location, rootLocation) {
-  return isPrefixedBy(location, rootLocation) && !config.drive.unvisitableExtensions.has(getExtension(location))
+  return isPrefixedBy(location, rootLocation) && !hasUnvisitableExtension(location)
+}
+
+function hasUnvisitableExtension(location) {
+  const extension = getExtension(location)
+  const { unvisitableExtensions } = config.drive
+
+  return unvisitableExtensions.has(extension) || unvisitableExtensions.has(extension.toLowerCase())
 }
 
 export function getLocationForLink(link) {

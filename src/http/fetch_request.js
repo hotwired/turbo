@@ -220,6 +220,12 @@ export function isSafe(fetchMethod) {
   return fetchMethodFromString(fetchMethod) == FetchMethod.get
 }
 
+export function setFetchRequestBody(request, requestBody) {
+  const [url, body] = buildResourceAndBody(request.url, request.method, requestBody, request.enctype)
+  request.url = url
+  request.fetchOptions.body = body
+}
+
 function buildResourceAndBody(resource, method, requestBody, enctype) {
   const searchParams =
     Array.from(requestBody).length > 0

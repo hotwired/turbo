@@ -568,6 +568,7 @@ for (const redirected of [false, true]) {
     const path = redirected ? `/__turbo/redirect?path=${destination}` : destination
     const start = new Date("2025-01-01T00:00:00Z").getTime()
     const finish = start + 500
+    const redirectFinish = finish + 250
 
     await page.clock.setFixedTime(start)
     let requestIntercepted = false
@@ -578,6 +579,14 @@ for (const redirected of [false, true]) {
     }, { times: 1 })
 
     await page.evaluate(({ path, redirected }) => {
+      const { adapter } = window.Turbo.session
+      const visitCompleted = adapter.visitCompleted
+      window.completedVisitTimings = []
+      adapter.visitCompleted = function (visit) {
+        window.completedVisitTimings.push(visit.getTimingMetrics())
+        visitCompleted.call(this, visit)
+      }
+
       if (redirected) {
         let renders = 0
         addEventListener("turbo:before-render", (event) => {
@@ -592,19 +601,27 @@ for (const redirected of [false, true]) {
 
     if (redirected) {
       await page.waitForFunction(() => window.resumeRedirectRender)
-      await page.clock.setFixedTime(finish + 250)
+      await page.clock.setFixedTime(redirectFinish)
       await page.evaluate(() => window.resumeRedirectRender())
     }
 
     const { url, timing } = await nextEventNamed(page, "turbo:load")
     expect(requestIntercepted).toBe(true)
     expect(new URL(url).pathname).toEqual(destination)
-    expect(timing).toEqual({
+    const originalTiming = {
       visitStart: start,
       requestStart: start,
       requestEnd: finish,
       visitEnd: finish
-    })
+    }
+    const completedVisitTimings = await page.evaluate(() => window.completedVisitTimings)
+    expect(timing).toEqual(originalTiming)
+    expect(completedVisitTimings).toEqual(redirected ? [originalTiming, {
+      visitStart: finish,
+      requestStart: finish,
+      requestEnd: finish,
+      visitEnd: redirectFinish
+    }] : [originalTiming])
   })
 }
 

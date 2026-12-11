@@ -1,4 +1,4 @@
-import { FetchRequest, FetchMethod, fetchMethodFromString, fetchEnctypeFromString, isSafe } from "../../http/fetch_request"
+import { FetchRequest, FetchMethod, fetchMethodFromString, fetchEnctypeFromString, isSafe, setFetchRequestBody } from "../../http/fetch_request"
 import { expandURL } from "../url"
 import { clearBusyState, dispatch, getAttribute, getMetaContent, hasAttribute, markAsBusy } from "../../util"
 import { StreamMessage } from "../streams/stream_message"
@@ -30,13 +30,12 @@ export class FormSubmission {
   constructor(delegate, formElement, submitter, mustRedirect = false) {
     const method = getMethod(formElement, submitter)
     const action = getAction(getFormAction(formElement, submitter), method)
-    const body = buildFormData(formElement, submitter)
     const enctype = getEnctype(formElement, submitter)
 
     this.delegate = delegate
     this.formElement = formElement
     this.submitter = submitter
-    this.fetchRequest = new FetchRequest(this, method, action, body, formElement, enctype)
+    this.fetchRequest = new FetchRequest(this, method, action, undefined, formElement, enctype)
     this.mustRedirect = mustRedirect
   }
 
@@ -91,6 +90,10 @@ export class FormSubmission {
 
     if (this.state == initialized) {
       this.state = requesting
+      const body = buildFormData(this.formElement, this.submitter)
+      if (this.state != requesting) return
+
+      setFetchRequestBody(this.fetchRequest, body)
       return this.fetchRequest.perform()
     }
   }
