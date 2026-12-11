@@ -88,6 +88,24 @@ test("visiting a location served with an unknown non-HTML content type", async (
   expect(await visitAction(page)).toEqual("load")
 })
 
+test("an uppercase unvisitable extension skips prefetch and uses native navigation", async ({ page }) => {
+  const url = new URL("/__turbo/file.SVG", page.url()).href
+  const link = page.locator("#same-origin-link")
+  await link.evaluate((element, url) => { element.href = url }, url)
+  await page.clock.install()
+
+  const requestTypes = []
+  page.on("request", (request) => {
+    if (request.url() === url) requestTypes.push(request.resourceType())
+  })
+
+  await link.hover()
+  await page.clock.runFor(1000)
+  await Promise.all([page.waitForURL(url), visitLocation(page, url)])
+
+  expect(requestTypes).toEqual(["document"])
+})
+
 test("visiting a location served with an unknown non-HTML content type added to the unvisitableExtensions set", async ({ page }) => {
   const requestedUrls = []
   page.on('request', (req) => { requestedUrls.push([req.resourceType(), req.url()]) })
