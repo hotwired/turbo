@@ -8,7 +8,7 @@ import { LinkClickObserver } from "../observers/link_click_observer"
 import { FormLinkClickObserver } from "../observers/form_link_click_observer"
 import { getAction, expandURL, locationIsVisitable } from "./url"
 import { Navigator } from "./drive/navigator"
-import { VisitState } from "./drive/visit"
+import { Visit, VisitState } from "./drive/visit"
 import { PageObserver } from "../observers/page_observer"
 import { ScrollObserver } from "../observers/scroll_observer"
 import { StreamMessage } from "./streams/stream_message"
@@ -299,7 +299,7 @@ export class Session {
     this.view.unmarkVisitDirection()
     clearBusyState(document.documentElement)
     if (!this.view.forceReloaded) {
-      this.notifyApplicationAfterPageLoad(visit.getTimingMetrics())
+      this.notifyApplicationAfterPageLoad(Visit.getPageLoadTimingMetrics(visit))
     }
   }
 
