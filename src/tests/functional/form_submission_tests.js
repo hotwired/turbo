@@ -141,6 +141,23 @@ for (const method of ["get", "post"]) {
   })
 }
 
+test("does not start a confirmed submission replaced while collecting form data", async ({ page }) => {
+  await page.evaluate(() => {
+    const confirmedForm = document.querySelector("#standard form.confirm")
+    const replacementForm = document.querySelector("#standard form[data-turbo-frame=_top]")
+    window.Turbo.config.forms.confirm = () => Promise.resolve(true)
+    window.confirmedRequests = 0
+
+    confirmedForm.addEventListener("formdata", () => replacementForm.requestSubmit(), { once: true })
+    confirmedForm.addEventListener("turbo:before-fetch-request", () => window.confirmedRequests++)
+  })
+
+  await page.click("#standard form.confirm input[type=submit]")
+
+  await expect(page).toHaveURL(withPathname("/src/tests/fixtures/one.html"))
+  expect(await page.evaluate(() => window.confirmedRequests)).toBe(0)
+})
+
 test("form submission with confirmation cancelled", async ({ page }) => {
   page.on("dialog", (alert) => {
     expect(alert.message()).toEqual("Are you sure?")
