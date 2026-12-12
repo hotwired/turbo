@@ -14,3 +14,27 @@ test("activating scripts respects CSP nonces during a Turbo visit", async ({ pag
   await expect(page.locator("#body-nonce-script")).toHaveJSProperty("nonce", "explicit-test-nonce")
   expect(await page.evaluate(() => window.skippedScriptExecuted)).toBeUndefined()
 })
+
+test("activating stream scripts respects CSP nonces", async ({ page }) => {
+  await page.goto("/__turbo/csp_nonce/source")
+  await page.waitForFunction(() => window.Turbo)
+  await page.evaluate(() => {
+    addEventListener("turbo:before-stream-render", (event) => {
+      const script = event.target.templateElement.content.querySelector("script")
+      window.streamNonceAttribute = script.getAttribute("nonce")
+    }, { once: true })
+    window.Turbo.renderStreamMessage(`
+      <turbo-stream action="append" target="next">
+        <template>
+          <script id="stream-nonce-script">
+            window.activatedStreamNonce = document.currentScript.nonce
+          </script>
+        </template>
+      </turbo-stream>
+    `)
+  })
+
+  await expect.poll(() => page.evaluate(() => window.activatedStreamNonce)).toEqual("turbo-test-nonce")
+  await expect(page.locator("#stream-nonce-script")).toHaveJSProperty("nonce", "turbo-test-nonce")
+  expect(await page.evaluate(() => window.streamNonceAttribute)).toEqual("turbo-test-nonce")
+})
