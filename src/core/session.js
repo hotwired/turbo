@@ -298,7 +298,7 @@ export class Session {
   visitCompleted(visit) {
     this.view.unmarkVisitDirection()
     clearBusyState(document.documentElement)
-    if (!this.view.forceReloaded) {
+    if (!this.view.forceReloaded && !visit.isStreamResponse) {
       this.notifyApplicationAfterPageLoad(Visit.getPageLoadTimingMetrics(visit))
     }
   }
