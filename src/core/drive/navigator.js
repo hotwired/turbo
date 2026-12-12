@@ -75,9 +75,9 @@ export class Navigator {
     }
   }
 
-  async formSubmissionSucceededWithResponse(formSubmission, fetchResponse) {
+  async formSubmissionSucceededWithResponse(formSubmission, fetchResponse, responseHTML) {
     if (formSubmission == this.formSubmission) {
-      const responseHTML = await fetchResponse.responseHTML
+      responseHTML = await (responseHTML ?? fetchResponse.responseHTML)
       if (formSubmission != this.formSubmission) return
       if (responseHTML) {
         const shouldCacheSnapshot = formSubmission.isSafe

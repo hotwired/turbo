@@ -88,14 +88,26 @@ for (const [result, submitter] of [
   ["failed", "#reject form.unprocessable_content input[type=submit]"]
 ]) {
   test(`ignores the late ${result} response of a superseded form submission`, async ({ page }) => {
+    if (result == "successful") {
+      await page.locator(submitter).evaluate((input) => {
+        input.name = "commit"
+        input.value = "Save"
+        input.setAttribute("data-turbo-submits-with", "Saving...")
+      })
+    }
+
     const firstResponse = await page.evaluateHandle(() => {
       let release
+      let bodyRead
       let responseHTML
       const paused = new Promise((resolve) => (release = resolve))
+      const completedSubmissions = []
       const renderedHeadings = []
 
+      addEventListener("turbo:submit-end", ({ detail }) => completedSubmissions.push(detail.success))
       addEventListener("turbo:before-fetch-response", ({ detail: { fetchResponse } }) => {
-        responseHTML = fetchResponse.responseHTML.then(async (html) => {
+        bodyRead = fetchResponse.responseHTML
+        responseHTML = bodyRead.then(async (html) => {
           await paused
           return html
         })
@@ -107,28 +119,46 @@ for (const [result, submitter] of [
       })
 
       return {
+        get bodyRead() {
+          return bodyRead
+        },
         async resume() {
           release()
           await responseHTML
         },
+        completedSubmissions,
         renderedHeadings
       }
     })
 
     await page.click(submitter)
-    await nextEventNamed(page, "turbo:submit-end")
+    await nextEventNamed(page, "turbo:before-fetch-response")
+    await firstResponse.evaluate(({ bodyRead }) => bodyRead)
 
     let receiveRequest
     const request = new Promise((resolve) => (receiveRequest = resolve))
     await page.route("**/__turbo/redirect", receiveRequest)
 
-    await page.click("#standard form[data-turbo-frame=_top] button")
+    const replacement = page.locator(result == "successful" ? submitter : "#standard form[data-turbo-frame=_top] button")
+    await replacement.evaluate((button) => {
+      button.form.querySelector("input[name=path]").value = "/src/tests/fixtures/one.html"
+      button.form.requestSubmit(button)
+    })
     const heldRequest = await request
     try {
+      if (result == "successful") {
+        expect(heldRequest.request().postDataJSON().commit).toBe("Save")
+      }
+
       await firstResponse.evaluate(async ({ resume }) => {
         await resume()
         await new Promise(requestAnimationFrame)
       })
+      await expect(replacement).toBeDisabled()
+      if (result == "successful") await expect(replacement).toHaveValue("Saving...")
+      expect(await firstResponse.evaluate(({ completedSubmissions }) => completedSubmissions)).toEqual([
+        result == "successful" ? undefined : false
+      ])
     } finally {
       if (!heldRequest.request().failure()) await heldRequest.continue()
     }
@@ -287,6 +317,45 @@ test("standard POST form submission with redirect response", async ({ page }) =>
   ).toEqual(null)
 })
 
+for (const disconnect of [false, true]) {
+  test(`keeps the form busy while reading a redirected response${disconnect ? " that disconnects" : ""}`, async ({ page }) => {
+    const form = page.locator("#standard-form")
+    const submitter = page.locator("#standard-post-form-submit")
+    const path = `/__turbo/delayed_response_body${disconnect ? "?disconnect=1" : ""}`
+    await form.locator("input[name=path]").evaluate((input, path) => input.value = path, path)
+    const submission = await form.evaluateHandle((form) => ({
+      stateAtHeaders: new Promise((resolve) => {
+        form.addEventListener("turbo:before-fetch-response", () => {
+          setTimeout(() => resolve({
+            disabled: form.querySelector("#standard-post-form-submit").disabled,
+            busy: form.getAttribute("aria-busy"),
+            ended: localStorage.getItem("formSubmitEnded")
+          }), 0)
+        }, { once: true })
+      }),
+      success: new Promise((resolve) => {
+        form.addEventListener("turbo:submit-end", ({ detail }) => resolve(detail.success), { once: true })
+      })
+    }))
+
+    await submitter.click()
+    expect(await submission.evaluate(({ stateAtHeaders }) => stateAtHeaders)).toEqual({
+      disabled: true, busy: "true", ended: null
+    })
+    expect(await submission.evaluate(({ success }) => success)).toBe(!disconnect)
+    await submission.dispose()
+
+    if (disconnect) {
+      await expect(submitter).toBeEnabled()
+      await expect(form).not.toHaveAttribute("aria-busy")
+      await expect(page).toHaveURL(withPathname("/src/tests/fixtures/form.html"))
+    } else {
+      await nextEventNamed(page, "turbo:load")
+      await expect(page).toHaveURL(withPathname("/__turbo/delayed_response_body"))
+      await expect(page.locator("h1")).toHaveText("Frames: #frame")
+    }
+  })
+}
 
 test("sets aria-busy on the form element during a form submission", async ({ page }) => {
   await page.click("#standard form.redirect input[type=submit]")
@@ -315,7 +384,7 @@ test("standard POST form submission events", async ({ page }) => {
 
   await nextEventNamed(page, "turbo:before-fetch-response")
 
-  expect(await formSubmitEnded(page), "fires turbo:submit-end").toEqual("true")
+  await nextEventNamed(page, "turbo:submit-end")
 
   await nextEventNamed(page, "turbo:before-visit")
   await nextEventNamed(page, "turbo:visit")
