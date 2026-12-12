@@ -17,6 +17,8 @@ import { StreamObserver } from "../observers/stream_observer"
 import { clearBusyState, dispatch, findClosestRecursively, getVisitAction, markAsBusy, debounce } from "../util"
 import { PageView } from "./drive/page_view"
 import { FrameElement } from "../elements/frame_element"
+import { FrameFormRefreshes } from "./frames/frame_form_refreshes"
+import { trackFetchRequestId } from "../http/fetch_request"
 import { Preloader } from "./drive/preloader"
 import { Cache } from "./cache"
 import { config } from "./config"
@@ -42,9 +44,11 @@ export class Session {
   enabled = true
   started = false
   #pageRefreshDebouncePeriod = 150
+  #frameFormRefreshes
 
   constructor(recentRequests) {
     this.recentRequests = recentRequests
+    this.#frameFormRefreshes = new FrameFormRefreshes(recentRequests.maxSize)
     this.preloader = new Preloader(this, this.view.snapshotCache)
     this.debouncedRefresh = this.refresh
     this.pageRefreshDebouncePeriod = this.pageRefreshDebouncePeriod
@@ -108,11 +112,11 @@ export class Session {
 
   refresh(url, options = {}) {
     options = typeof options === "string" ? { requestId: options } : options
+    const canRefreshPage =
+      url === document.baseURI && !this.navigator.currentVisit && !this.navigator.isFormSubmissionInFlight
 
-    const { method, requestId, scroll } = options
-    const isRecentRequest = requestId && this.recentRequests.has(requestId)
-    const isCurrentUrl = url === document.baseURI
-    if (!isRecentRequest && !this.navigator.currentVisit && !this.navigator.isFormSubmissionInFlight && isCurrentUrl) {
+    if (canRefreshPage && this.#acceptPageRefresh(url, options)) {
+      const { method, scroll } = options
       this.visit(url, { action: "replace", shouldCacheSnapshot: false, refresh: { method, scroll } })
     }
   }
@@ -374,12 +378,27 @@ export class Session {
 
   // Frame element
 
-  frameLoaded(frame) {
-    this.notifyApplicationAfterFrameLoad(frame)
+  frameNavigationStarted(frame, formRequest) {
+    if (formRequest) {
+      const refresh = this.#frameFormRefreshes.start(frame, document.baseURI, this.history.renderedDocumentIdentifier)
+      trackFetchRequestId(formRequest, (requestId) => this.#frameFormRefreshes.register(requestId, refresh))
+
+      return () => {
+        const options = this.#frameFormRefreshes.frameRendered(refresh)
+        // The stream already went through the page refresh debounce.
+        if (options) this.debouncedRefresh(refresh.url, options)
+      }
+    } else {
+      this.#frameFormRefreshes.clearForFrame(frame)
+    }
   }
 
   frameRendered(fetchResponse, frame) {
     this.notifyApplicationAfterFrameRender(fetchResponse, frame)
+  }
+
+  frameLoaded(frame) {
+    this.notifyApplicationAfterFrameLoad(frame)
   }
 
   // Application events
@@ -495,6 +514,16 @@ export class Session {
   }
 
   // Private
+
+  #acceptPageRefresh(url, options) {
+    const { requestId } = options
+    const frameRefreshDecision = this.#frameFormRefreshes.receiveRefresh(
+      url,
+      options,
+      this.history.renderedDocumentIdentifier
+    )
+    return frameRefreshDecision ?? !(requestId && this.recentRequests.has(requestId))
+  }
 
   getActionForLink(link) {
     return getVisitAction(link) || "advance"

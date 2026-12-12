@@ -182,7 +182,7 @@ export class FrameController {
         const pageSnapshot = PageSnapshot.fromDocument(document)
 
         if (pageSnapshot.isVisitable) {
-          await this.#loadFrameResponse(fetchResponse, document, proposedVisit, shouldMorphFrame)
+          return await this.#loadFrameResponse(fetchResponse, document, proposedVisit, shouldMorphFrame)
         } else {
           await this.#handleUnvisitableFrameResponse(fetchResponse)
         }
@@ -270,7 +270,10 @@ export class FrameController {
     }
   }
 
-  requestStarted(_request) {
+  requestStarted(request) {
+    if (this.#currentFetchRequest === request && !isRequestAborted(request)) {
+      session.frameNavigationStarted(this.element)
+    }
     markAsBusy(this.element)
   }
 
@@ -321,21 +324,37 @@ export class FrameController {
   }
 
   formSubmissionStarted(formSubmission) {
-    const frame = this.#formSubmissionContexts.get(formSubmission)?.frame
-    markAsBusy(formSubmission.formElement, frame || this.#findFrameElement(formSubmission.formElement))
+    const context = this.#formSubmissionContexts.get(formSubmission)
+    const frame = context?.frame || this.#findFrameElement(formSubmission.formElement)
+    const { fetchRequest } = formSubmission
+    if (this.formSubmission === formSubmission && !isRequestAborted(fetchRequest)) {
+      if (context && !context.proposedVisit && !formSubmission.isSafe) {
+        context.notifyFrameRendered = session.frameNavigationStarted(frame, fetchRequest)
+      } else {
+        session.frameNavigationStarted(frame)
+      }
+    }
+    markAsBusy(formSubmission.formElement, frame)
   }
 
   formSubmissionSucceededWithResponse(formSubmission, response) {
-    const context = this.#formSubmissionContexts.get(formSubmission)
-    const frame = context?.frame || this.#findFrameElement(formSubmission.formElement, formSubmission.submitter)
-    const proposedVisit = context?.proposedVisit
+    const {
+      frame = this.#findFrameElement(formSubmission.formElement, formSubmission.submitter),
+      notifyFrameRendered,
+      proposedVisit
+    } = this.#formSubmissionContexts.get(formSubmission) ?? {}
+    const { fetchRequest } = formSubmission
 
     frame.delegate.#pendingMorphRefresh = false
     frame.delegate.#resolveLazyLoadPromise = null
-    frame.delegate.loadResponse(response, formSubmission.fetchRequest.url, { proposedVisit })
+    const rendering = frame.delegate.loadResponse(response, fetchRequest.url, { proposedVisit })
 
     if (!formSubmission.isSafe) {
       session.clearCache()
+    }
+
+    if (response.redirected && notifyFrameRendered) {
+      return notifyAfterFrameRender(rendering, fetchRequest, notifyFrameRendered)
     }
   }
 
@@ -531,6 +550,7 @@ export class FrameController {
       session.frameRendered(fetchResponse, this.element)
       session.frameLoaded(this.element)
       if (proposedVisit) await this.#visitFrameResponse(proposedVisit)
+      return true
     } else if (this.#willHandleFrameMissingFromResponse(fetchResponse)) {
       this.#handleFrameMissingFromResponse(fetchResponse)
     }
@@ -893,5 +913,16 @@ function activateElement(element, currentURL) {
       element.disconnectedCallback()
       return element
     }
+  }
+}
+
+function isRequestAborted(request) {
+  return request.abortSignal.aborted || request.fetchOptions.signal?.aborted === true
+}
+
+async function notifyAfterFrameRender(rendering, request, notifyFrameRendered) {
+  const didRender = await rendering
+  if (didRender && !isRequestAborted(request)) {
+    notifyFrameRendered()
   }
 }

@@ -1,7 +1,13 @@
 import { FetchResponse } from "./fetch_response"
 import { expandURL } from "../core/url"
 import { dispatch } from "../util"
-import { fetch } from "./fetch"
+import { fetchWithRequestId } from "./fetch"
+
+const requestIdCallbacks = new WeakMap()
+
+export function trackFetchRequestId(request, callback) {
+  requestIdCallbacks.set(request, callback)
+}
 
 export function fetchMethodFromString(method) {
   switch (method.toLowerCase()) {
@@ -126,13 +132,15 @@ export class FetchRequest {
     const event = await this.#allowRequestToBeIntercepted(fetchOptions)
     try {
       this.delegate.requestStarted(this)
+      const receiveRequestId = requestIdCallbacks.get(this)
+      requestIdCallbacks.delete(this)
 
       if (event.detail.fetchRequest) {
         this.#adoptedRequest = event.detail.fetchRequest
         if (this.abortSignal.aborted) this.#adoptedRequest.cancel()
         this.response = this.#adoptedRequest.response
       } else {
-        this.response = fetch(this.url.href, fetchOptions)
+        this.response = fetchWithRequestId(this.url.href, fetchOptions, receiveRequestId)
       }
 
       const response = await this.response

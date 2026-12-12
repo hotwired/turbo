@@ -1,5 +1,6 @@
 import { assert } from "@open-wc/testing"
-import { FetchMethod, FetchRequest } from "../../http/fetch_request"
+import { fetch } from "../../http/fetch"
+import { FetchMethod, FetchRequest, trackFetchRequestId } from "../../http/fetch_request"
 
 let container, target, originalFetch, adopted, consumer, started, delivered, finished, errors
 
@@ -123,9 +124,13 @@ test("an adopted request error is reported to the delegate", async () => {
 
 test("ordinary requests retain their own cancellation and response lifecycle", async () => {
   const request = new FetchRequest(consumer.delegate, FetchMethod.get, new URL("/ordinary", document.baseURI), new URLSearchParams(), target)
+  let requestId
   let networkSignal
+  let networkRequestId
+  trackFetchRequestId(request, (id) => { requestId = id })
   window.fetch = (url, options) => {
     networkSignal = options.signal
+    networkRequestId = options.headers.get("X-Turbo-Request-Id")
     return Promise.resolve(new Response("Ordinary"))
   }
   const response = await request.perform()
@@ -133,8 +138,22 @@ test("ordinary requests retain their own cancellation and response lifecycle", a
 
   assert.isTrue(networkSignal.aborted)
   assert.isFalse(adopted.abortSignal.aborted)
+  assert.isString(networkRequestId)
+  assert.equal(requestId, networkRequestId)
   assert.equal(await response.responseText, "Ordinary")
   assert.deepEqual(finished, [request])
+})
+
+test("reusing an adopted request's options in a standalone fetch leaves its request ID callback uncalled", async () => {
+  adopted.response = Promise.resolve(new Response("Adopted"))
+  window.fetch = () => Promise.resolve(new Response("Standalone"))
+  const requestIds = []
+  trackFetchRequestId(consumer, (requestId) => requestIds.push(requestId))
+
+  await consumer.perform()
+  await fetch(consumer.url.href, consumer.fetchOptions)
+
+  assert.deepEqual(requestIds, [])
 })
 
 test("mutating an empty POST body and its URL keeps them independent", () => {
