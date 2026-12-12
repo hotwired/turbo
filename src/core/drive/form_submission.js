@@ -2,6 +2,8 @@ import { FetchRequest, FetchMethod, fetchMethodFromString, fetchEnctypeFromStrin
 import { expandURL } from "../url"
 import { clearBusyState, dispatch, getAttribute, getMetaContent, hasAttribute, markAsBusy } from "../../util"
 import { StreamMessage } from "../streams/stream_message"
+import { claimStreamResponse } from "../streams/stream_response"
+import { storeResponseHTML } from "./response_html"
 import { prefetchCache } from "./prefetch_cache"
 import { config } from "../config"
 
@@ -21,7 +23,7 @@ export const FormEnctype = {
 }
 
 export class FormSubmission {
-  #redirectedResponse
+  #responseCompletion
 
   state = FormSubmissionState.initialized
 
@@ -96,7 +98,9 @@ export class FormSubmission {
       if (this.state != requesting) return
 
       setFetchRequestBody(this.fetchRequest, body)
-      return this.fetchRequest.perform()
+      const response = await this.fetchRequest.perform()
+      if (this.#responseCompletion) await this.#responseCompletion.finished
+      return response
     }
   }
 
@@ -104,14 +108,17 @@ export class FormSubmission {
     const { stopping, stopped } = FormSubmissionState
     if (this.state != stopping && this.state != stopped) {
       this.state = stopping
-      if (this.#redirectedResponse) {
+      if (this.#responseCompletion) {
         if (this.submitter?.matches("input")) this.resetSubmitterText()
         // Let the navigator finish replacing the submission before dispatching submit-end.
-        queueMicrotask(() => this.#finishRequest(this.fetchRequest))
+        queueMicrotask(() => this.#finishRequest())
       }
       this.fetchRequest.cancel()
       return true
     }
+
+    // A submit-end listener can replace this submission before its response renders.
+    if (this.#responseCompletion) this.fetchRequest.cancel()
   }
 
   // Fetch request delegate
@@ -145,8 +152,8 @@ export class FormSubmission {
 
   requestPreventedHandlingResponse(request, response) {
     prefetchCache.clear()
-
     this.result = { success: response.succeeded, fetchResponse: response }
+    claimStreamResponse(response, (body) => this.#finishWithResponse(response, body))
 
     if (response.succeeded && !this.isSafe && response.contentType?.startsWith(StreamMessage.contentType)) {
       this.delegate.formSubmissionSucceededWithStreamResponse?.(this, response)
@@ -164,19 +171,19 @@ export class FormSubmission {
     if (this.requestMustRedirect(request) && responseSucceededWithoutRedirect(response)) {
       const error = new Error("Form responses must redirect to another location")
       this.delegate.formSubmissionErrored(this, error)
+    } else if (response.isHTML) {
+      return this.#finishWithResponse(response)
     } else {
       this.state = FormSubmissionState.receiving
-      if (this.requestMustRedirect(request) && response.redirected && response.isHTML) {
-        this.#redirectedResponse = response
-      } else {
-        this.result = { success: true, fetchResponse: response }
-        this.delegate.formSubmissionSucceededWithResponse(this, response)
-      }
+      this.result = { success: true, fetchResponse: response }
+      this.delegate.formSubmissionSucceededWithResponse(this, response)
     }
   }
 
   requestFailedWithResponse(request, response) {
     this.result = { success: false, fetchResponse: response }
+    if (response.isHTML) return this.#finishWithResponse(response)
+
     this.delegate.formSubmissionFailedWithResponse(this, response)
   }
 
@@ -185,46 +192,70 @@ export class FormSubmission {
     this.delegate.formSubmissionErrored(this, error)
   }
 
-  requestFinished(request) {
-    if (this.#redirectedResponse && !request.abortSignal.aborted) {
-      this.#finishRedirectedResponse(request, this.#redirectedResponse)
-    } else {
-      this.#finishRequest(request)
-    }
+  requestFinished() {
+    if (!this.#responseCompletion || this.#isRequestAborted) this.#finishRequest()
   }
 
   // Private
 
-  async #finishRedirectedResponse(request, response) {
+  async #finishWithResponse(fetchResponse, streamBody) {
+    const isStream = streamBody !== undefined
+    if (this.#isRequestAborted && !isStream) return
+
+    if (!this.#isRequestAborted) this.state = FormSubmissionState.receiving
+    let finish
+    const finished = new Promise((resolve) => (finish = resolve))
+    this.#responseCompletion = { finished, finish, shouldClearResultOnAbort: isStream || fetchResponse.succeeded }
+
     let responseHTML
     try {
-      responseHTML = await response.responseHTML
-      if (!request.abortSignal.aborted) this.result = { success: true, fetchResponse: response }
+      responseHTML = await (streamBody ?? fetchResponse.responseHTML)
+      if (!isStream && fetchResponse.succeeded && !this.#isRequestAborted) {
+        this.result = { success: true, fetchResponse }
+      }
     } catch (error) {
-      if (!request.abortSignal.aborted && error?.name !== "AbortError") this.requestErrored(request, error)
+      if (!this.#isRequestAborted) this.requestErrored(this.fetchRequest, error)
     } finally {
-      this.#finishRequest(request)
+      this.#finishRequest()
     }
 
-    if (responseHTML && !request.abortSignal.aborted) {
-      await this.delegate.formSubmissionSucceededWithResponse(this, response, responseHTML)
+    if (this.#isRequestAborted || responseHTML == null) return
+    if (isStream) return responseHTML
+
+    const succeeded = fetchResponse.succeeded
+    if (succeeded && !responseHTML && fetchResponse.redirected && this.requestMustRedirect(this.fetchRequest)) return
+
+    storeResponseHTML(fetchResponse, responseHTML)
+    if (succeeded) return this.delegate.formSubmissionSucceededWithResponse(this, fetchResponse, responseHTML)
+    return this.delegate.formSubmissionFailedWithResponse(this, fetchResponse)
+  }
+
+  #finishRequest() {
+    if (this.state == FormSubmissionState.stopped) return
+
+    const responseCompletion = this.#responseCompletion
+    if (responseCompletion?.shouldClearResultOnAbort && this.#isRequestAborted) this.result = undefined
+    this.state = FormSubmissionState.stopped
+    prefetchCache.resume(this.fetchRequest)
+
+    try {
+      if (this.submitter) config.forms.submitter.afterSubmit(this.submitter)
+      this.resetSubmitterText()
+      clearBusyState(this.formElement)
+      dispatch("turbo:submit-end", {
+        target: this.formElement,
+        detail: { formSubmission: this, ...this.result }
+      })
+      this.delegate.formSubmissionFinished(this)
+    } finally {
+      this.#responseCompletion = undefined
+      responseCompletion?.finish()
     }
   }
 
-  #finishRequest(request) {
-    if (this.state == FormSubmissionState.stopped) return
-
-    this.#redirectedResponse = undefined
-    this.state = FormSubmissionState.stopped
-    prefetchCache.resume(request)
-    if (this.submitter) config.forms.submitter.afterSubmit(this.submitter)
-    this.resetSubmitterText()
-    clearBusyState(this.formElement)
-    dispatch("turbo:submit-end", {
-      target: this.formElement,
-      detail: { formSubmission: this, ...this.result }
-    })
-    this.delegate.formSubmissionFinished(this)
+  get #isRequestAborted() {
+    const { abortSignal, fetchOptions } = this.fetchRequest
+    return abortSignal.aborted || fetchOptions.signal?.aborted === true
   }
 
   setSubmitsWith() {
