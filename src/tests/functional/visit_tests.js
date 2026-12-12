@@ -217,6 +217,27 @@ test("turbo:before-fetch-response open new site", async ({ page }) => {
   expect(fetchResponseResult.responseHTML.indexOf("An element with an ID")).toBeGreaterThan(-1)
 })
 
+test("a Drive link that returns a Turbo Stream clears progress without a page load", async ({ page }) => {
+  const url = page.url()
+  const progressBar = page.locator(".turbo-progress-bar")
+  await page.evaluate(() => window.Turbo.config.drive.progressBarDelay = 0)
+  await page.route("**/one.html", async (route) => {
+    await expect(progressBar).toBeAttached()
+    await route.fulfill({
+      contentType: "text/vnd.turbo-stream.html",
+      body: '<turbo-stream action="update" target="messages"><template>Saved</template></turbo-stream>'
+    })
+  })
+
+  await page.locator("#same-origin-link").evaluate((link) => link.click())
+
+  await expect(page.locator("#messages")).toHaveText("Saved")
+  await expect(progressBar).not.toBeAttached()
+  await expect(page.locator("html")).not.toHaveAttribute("aria-busy")
+  await expect(page).toHaveURL(url)
+  expect((await readEventLogs(page)).map(([name]) => name)).not.toContain("turbo:load")
+})
+
 test("visits with data-turbo-stream include MIME type & search params", async ({ page }) => {
   await page.click("#stream-link")
   const { fetchOptions, url } = await nextEventNamed(page, "turbo:before-fetch-request")

@@ -62,6 +62,7 @@ export class Visit {
   scrolled = false
   shouldCacheSnapshot = true
   acceptsStreamResponse = false
+  isStreamResponse = false
   snapshotCached = false
   state = VisitState.initialized
   viewTransitioner = new ViewTransitioner()
@@ -321,7 +322,12 @@ export class Visit {
     this.startRequest()
   }
 
-  requestPreventedHandlingResponse(_request, _response) {}
+  requestPreventedHandlingResponse(_request, response) {
+    if (response.contentType?.startsWith(StreamMessage.contentType)) {
+      this.isStreamResponse = true
+      this.cancelRender()
+    }
+  }
 
   async requestSucceededWithResponse(request, response) {
     let responseHTML
@@ -369,6 +375,7 @@ export class Visit {
 
   requestFinished() {
     this.finishRequest()
+    if (this.isStreamResponse) this.complete()
   }
 
   #responseBodyErrored(request, error) {
