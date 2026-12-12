@@ -26,12 +26,14 @@ import { MorphingFrameRenderer } from "./morphing_frame_renderer"
 import { session } from "../index"
 import { StreamMessage } from "../streams/stream_message"
 import { PageSnapshot } from "../drive/page_snapshot"
+import { takeResponseHTML } from "../drive/response_html"
 import { TurboFrameMissingError } from "../errors"
 import { VisitState } from "../drive/visit"
 
 export class FrameController {
   #currentFetchRequest = null
   #fetchRequests = new WeakMap()
+  #busyRequests = new Set()
   #proposedVisit = null
   #pendingMorphRefresh = false
   #connected = false
@@ -159,6 +161,9 @@ export class FrameController {
   }
 
   async loadResponse(fetchResponse, requestURL, { proposedVisit = null, shouldMorphFrame = false } = {}) {
+    const request = this.#currentFetchRequest
+    const busyRequest = this.#fetchRequests.get(request)?.htmlResponse === fetchResponse ? request : null
+
     if (fetchResponse.redirected || (fetchResponse.succeeded && fetchResponse.isHTML)) {
       const responseURL = expandURL(fetchResponse.response.url)
       if (!fetchResponse.redirected && !responseURL.hash && requestURL) {
@@ -169,14 +174,13 @@ export class FrameController {
     if (proposedVisit) proposedVisit.location = expandURL(this.sourceURL || requestURL)
 
     try {
-      const responseHTML = await fetchResponse.responseHTML
+      const responseHTML = takeResponseHTML(fetchResponse) ?? await fetchResponse.responseHTML
+      this.#clearRequestBusy(busyRequest)
       if (responseHTML) {
+        const { statusCode, redirected } = fetchResponse
+        const visitResponse = { statusCode, redirected, responseHTML }
         if (proposedVisit) {
-          proposedVisit.response = {
-            statusCode: fetchResponse.statusCode,
-            redirected: fetchResponse.redirected,
-            responseHTML
-          }
+          proposedVisit.response = visitResponse
         }
         const document = parseHTMLDocument(responseHTML)
         const pageSnapshot = PageSnapshot.fromDocument(document)
@@ -184,7 +188,7 @@ export class FrameController {
         if (pageSnapshot.isVisitable) {
           return await this.#loadFrameResponse(fetchResponse, document, proposedVisit, shouldMorphFrame)
         } else {
-          await this.#handleUnvisitableFrameResponse(fetchResponse)
+          await this.#handleUnvisitableFrameResponse(fetchResponse.location, visitResponse)
         }
       }
     } finally {
@@ -273,38 +277,20 @@ export class FrameController {
   requestStarted(request) {
     if (this.#currentFetchRequest === request && !isRequestAborted(request)) {
       session.frameNavigationStarted(this.element)
+      this.#markRequestBusy(request)
     }
-    markAsBusy(this.element)
   }
 
   requestPreventedHandlingResponse(request, _response) {
     this.#finishRequest(request)
   }
 
-  async requestSucceededWithResponse(request, response) {
-    let responseError
-
-    try {
-      await this.loadResponse(response, request.url, this.#fetchRequests.get(request))
-    } catch (error) {
-      responseError = error
-      throw error
-    } finally {
-      this.#finishRequest(request, responseError)
-    }
+  requestSucceededWithResponse(request, response) {
+    return this.#loadNavigationResponse(request, response)
   }
 
-  async requestFailedWithResponse(request, response) {
-    let responseError
-
-    try {
-      await this.loadResponse(response, request.url, this.#fetchRequests.get(request))
-    } catch (error) {
-      responseError = error
-      throw error
-    } finally {
-      this.#finishRequest(request, responseError)
-    }
+  requestFailedWithResponse(request, response) {
+    return this.#loadNavigationResponse(request, response)
   }
 
   requestErrored(request, error) {
@@ -313,7 +299,7 @@ export class FrameController {
   }
 
   requestFinished(request) {
-    if (!this.#currentFetchRequest || this.#currentFetchRequest === request) clearBusyState(this.element)
+    if (!this.#fetchRequests.get(request)?.htmlResponse) this.#clearRequestBusy(request)
   }
 
   // Form submission delegate
@@ -333,8 +319,8 @@ export class FrameController {
       } else {
         session.frameNavigationStarted(frame)
       }
+      frame.delegate.#markRequestBusy(fetchRequest)
     }
-    markAsBusy(formSubmission.formElement, frame)
   }
 
   formSubmissionSucceededWithResponse(formSubmission, response) {
@@ -374,8 +360,8 @@ export class FrameController {
   }
 
   formSubmissionFinished(formSubmission) {
-    const frame = this.#formSubmissionContexts.get(formSubmission)?.frame
-    clearBusyState(formSubmission.formElement, frame || this.#findFrameElement(formSubmission.formElement))
+    const frame = this.#formSubmissionContexts.get(formSubmission)?.frame || this.#findFrameElement(formSubmission.formElement)
+    frame.delegate.#clearRequestBusy(formSubmission.fetchRequest)
   }
 
   // View delegate
@@ -445,14 +431,42 @@ export class FrameController {
   #cancelFetchRequest() {
     const request = this.#currentFetchRequest
     request?.cancel()
+    this.#clearRequestBusy(request)
 
     if (this.#currentFetchRequest === request) {
       this.#currentFetchRequest = null
     }
   }
 
+  #markRequestBusy(request) {
+    this.#busyRequests.add(request)
+    markAsBusy(this.element)
+  }
+
+  #clearRequestBusy(request) {
+    if (this.#busyRequests.delete(request) && this.#busyRequests.size === 0) {
+      clearBusyState(this.element)
+    }
+  }
+
+  async #loadNavigationResponse(request, response) {
+    const context = this.#fetchRequests.get(request)
+    if (context && response.isHTML) context.htmlResponse = response
+
+    try {
+      await this.loadResponse(response, request.url, context)
+    } catch (error) {
+      this.#finishRequest(request, error)
+      throw error
+    }
+
+    this.#finishRequest(request)
+  }
+
   #finishRequest(request, responseError) {
     const context = this.#fetchRequests.get(request)
+    if (context?.htmlResponse) this.#clearRequestBusy(request)
+
     const isCurrentRequest = this.#currentFetchRequest === request
     const aborted = responseError?.name === "AbortError"
     const shouldRefresh = !aborted && isCurrentRequest && context?.isMorphRefresh && this.#pendingMorphRefresh
@@ -700,12 +714,12 @@ export class FrameController {
     })
   }
 
-  async #handleUnvisitableFrameResponse(fetchResponse) {
+  async #handleUnvisitableFrameResponse(location, visitResponse) {
     console.warn(
-      `The response (${fetchResponse.statusCode}) from <turbo-frame id="${this.element.id}"> is performing a full page visit due to turbo-visit-control.`
+      `The response (${visitResponse.statusCode}) from <turbo-frame id="${this.element.id}"> is performing a full page visit due to turbo-visit-control.`
     )
 
-    await this.#visitResponse(fetchResponse.response)
+    await session.visit(location, { response: visitResponse })
   }
 
   #willHandleFrameMissingFromResponse(fetchResponse) {

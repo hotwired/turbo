@@ -1,5 +1,7 @@
 import { FetchResponse } from "../http/fetch_response"
 import { StreamMessage } from "../core/streams/stream_message"
+import { registerStreamResponse } from "../core/streams/stream_response"
+import { nextMicrotask } from "../util"
 
 export class StreamObserver {
   sources = new Set()
@@ -56,8 +58,13 @@ export class StreamObserver {
   }
 
   async receiveMessageResponse(response) {
-    const html = await response.responseHTML
-    if (html) {
+    const streamResponse = registerStreamResponse(response)
+    // Let the form delegate claim the response before deciding who finishes it.
+    await nextMicrotask()
+    const { body, formCompletion } = streamResponse
+    const html = await (formCompletion ?? body)
+
+    if (html && (!formCompletion || this.#started)) {
       this.receiveMessageHTML(html)
     }
   }

@@ -3,6 +3,7 @@ import { FormSubmission, FormSubmissionState } from "./form_submission"
 import { expandURL } from "../url"
 import { Visit } from "./visit"
 import { PageSnapshot } from "./page_snapshot"
+import { takeResponseHTML } from "./response_html"
 import { ViewTransitioner } from "./view_transitioner"
 
 export class Navigator {
@@ -76,8 +77,9 @@ export class Navigator {
   }
 
   async formSubmissionSucceededWithResponse(formSubmission, fetchResponse, responseHTML) {
+    const preparedHTML = takeResponseHTML(fetchResponse)
     if (formSubmission == this.formSubmission) {
-      responseHTML = await (responseHTML ?? fetchResponse.responseHTML)
+      responseHTML = await (responseHTML ?? preparedHTML ?? fetchResponse.responseHTML)
       if (formSubmission != this.formSubmission) return
       if (responseHTML) {
         const shouldCacheSnapshot = formSubmission.isSafe
@@ -102,9 +104,10 @@ export class Navigator {
   }
 
   async formSubmissionFailedWithResponse(formSubmission, fetchResponse) {
+    const preparedHTML = takeResponseHTML(fetchResponse)
     if (formSubmission != this.formSubmission) return
 
-    const responseHTML = await fetchResponse.responseHTML
+    const responseHTML = await (preparedHTML ?? fetchResponse.responseHTML)
     if (formSubmission != this.formSubmission) return
 
     if (responseHTML) {
