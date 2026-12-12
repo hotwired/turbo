@@ -88,11 +88,16 @@ export class PageRenderer extends Renderer {
 
   async copyNewHeadStylesheetElements() {
     const loadingElements = []
+    const stylesheetElements = this.newHeadStylesheetElements
+    const hasOnlyDynamicStylesheets = stylesheetElements.length > 0 && stylesheetElements.every(isDynamicStylesheet)
+    const insertionPoints = this.willRender && hasOnlyDynamicStylesheets ?
+      this.#dynamicStylesheetInsertionPoints :
+      undefined
 
-    for (const element of this.newHeadStylesheetElements) {
+    for (const element of stylesheetElements) {
       loadingElements.push(waitForLoad(element))
 
-      document.head.appendChild(element)
+      document.head.insertBefore(element, insertionPoints?.get(element) ?? null)
     }
 
     await Promise.all(loadingElements)
@@ -180,9 +185,7 @@ export class PageRenderer extends Renderer {
   }
 
   get unusedDynamicStylesheetElements() {
-    return this.oldHeadStylesheetElements.filter((element) => {
-      return element.getAttribute("data-turbo-track") === "dynamic"
-    })
+    return this.oldHeadStylesheetElements.filter(isDynamicStylesheet)
   }
 
   get oldHeadStylesheetElements() {
@@ -210,6 +213,34 @@ export class PageRenderer extends Renderer {
   }
 
   // Private
+
+  get #dynamicStylesheetInsertionPoints() {
+    const insertionPoints = new Map()
+    const currentElements = this.currentHeadSnapshot.detailsByOuterHTML
+    const liveStylesheets = [...document.head.querySelectorAll(":scope > style, :scope > link[rel~=stylesheet]")]
+    if (new Set(liveStylesheets.map((element) => element.outerHTML)).size !== liveStylesheets.length) return
+
+    const removedStylesheets = new Set(this.unusedDynamicStylesheetElements)
+    const retainedStylesheets = liveStylesheets.filter((element) => !removedStylesheets.has(element))
+    const incomingElements = Object.entries(this.newHeadSnapshot.detailsByOuterHTML).reverse()
+    let followingStylesheet = null
+
+    // Match retained stylesheets from the end so insertions cannot cross extra styles in the live head.
+    for (const [outerHTML, { type, elements: [element, duplicate] }] of incomingElements) {
+      if (type !== "stylesheet") continue
+      if (duplicate) return
+
+      const currentElement = currentElements[outerHTML]?.elements[0]
+      if (currentElement) {
+        if (retainedStylesheets.pop() !== currentElement) return
+        followingStylesheet = currentElement
+      } else if (followingStylesheet) {
+        insertionPoints.set(element, followingStylesheet)
+      }
+    }
+
+    return insertionPoints
+  }
 
   get #hasCompatibleTrackedElements() {
     if (this.willRender) {
@@ -312,4 +343,8 @@ export class PageRenderer extends Renderer {
     }
     return false
   }
+}
+
+function isDynamicStylesheet(element) {
+  return element.getAttribute("data-turbo-track") === "dynamic"
 }

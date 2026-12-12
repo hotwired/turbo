@@ -27,3 +27,57 @@ test("navigating removes unused dynamically tracked style elements", async ({ pa
   expect(await getComputedStyle(page, "body", "marginLeft")).toEqual("0px")
   expect(await getComputedStyle(page, "body", "marginRight")).toEqual("20px")
 })
+
+test("a replacement dynamic stylesheet keeps its order relative to retained stylesheets", async ({ page }) => {
+  await page.locator("#added-style, #added-link").evaluateAll((stylesheets) => {
+    for (const stylesheet of stylesheets) stylesheet.remove()
+  })
+  await visitReplacement(page)
+
+  expect(await getComputedStyle(page, "body", "backgroundColor")).toEqual("rgb(0, 0, 128)")
+})
+
+test("new stylesheets keep their relative order when an untracked stylesheet is added", async ({ page }) => {
+  await prependStylesheetToReplacement(page, '<link rel="stylesheet" href="/src/tests/fixtures/stylesheets/left.css?new">')
+  await visitReplacement(page)
+
+  const stylesheets = page.locator('head link[rel="stylesheet"]')
+  await expect(stylesheets.nth(2)).toHaveAttribute("href", /left\.css\?new$/)
+  await expect(stylesheets.nth(3)).toHaveAttribute("href", /right\.css$/)
+})
+
+test("new stylesheets are appended when the destination reorders retained stylesheets", async ({ page }) => {
+  await page.locator("#added-style").evaluate((style) => style.remove())
+  const retainedStylesheet = await page.locator("#added-link").evaluate((element) => element.outerHTML)
+  await prependStylesheetToReplacement(page, retainedStylesheet)
+  await visitReplacement(page)
+
+  await expect(page.locator('head link[rel="stylesheet"]').last()).toHaveAttribute("href", /right\.css$/)
+})
+
+test("new stylesheets are appended when inserting earlier would cross an omitted untracked stylesheet", async ({ page }) => {
+  await visitReplacement(page)
+
+  await expect(page.locator("#added-link")).toBeAttached()
+  await expect(page.locator('head link[rel="stylesheet"]').last()).toHaveAttribute("href", /right\.css$/)
+})
+
+async function visitReplacement(page) {
+  await page.evaluate(() => {
+    window.visitCompleted = new Promise((resolve) => {
+      document.addEventListener("turbo:load", () => resolve(true), { once: true })
+    })
+  })
+
+  await page.locator("#go-replacement").click()
+
+  expect(await page.evaluate(() => window.visitCompleted)).toEqual(true)
+}
+
+async function prependStylesheetToReplacement(page, stylesheet) {
+  await page.route("**/stylesheets/replacement.html", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace("<link ", `${stylesheet}\n    <link `)
+    await route.fulfill({ response, body })
+  })
+}
