@@ -21,6 +21,8 @@ export const FormEnctype = {
 }
 
 export class FormSubmission {
+  #redirectedResponse
+
   state = FormSubmissionState.initialized
 
   static confirmMethod(message) {
@@ -102,6 +104,11 @@ export class FormSubmission {
     const { stopping, stopped } = FormSubmissionState
     if (this.state != stopping && this.state != stopped) {
       this.state = stopping
+      if (this.#redirectedResponse) {
+        if (this.submitter?.matches("input")) this.resetSubmitterText()
+        // Let the navigator finish replacing the submission before dispatching submit-end.
+        queueMicrotask(() => this.#finishRequest(this.fetchRequest))
+      }
       this.fetchRequest.cancel()
       return true
     }
@@ -159,8 +166,12 @@ export class FormSubmission {
       this.delegate.formSubmissionErrored(this, error)
     } else {
       this.state = FormSubmissionState.receiving
-      this.result = { success: true, fetchResponse: response }
-      this.delegate.formSubmissionSucceededWithResponse(this, response)
+      if (this.requestMustRedirect(request) && response.redirected && response.isHTML) {
+        this.#redirectedResponse = response
+      } else {
+        this.result = { success: true, fetchResponse: response }
+        this.delegate.formSubmissionSucceededWithResponse(this, response)
+      }
     }
   }
 
@@ -175,6 +186,35 @@ export class FormSubmission {
   }
 
   requestFinished(request) {
+    if (this.#redirectedResponse && !request.abortSignal.aborted) {
+      this.#finishRedirectedResponse(request, this.#redirectedResponse)
+    } else {
+      this.#finishRequest(request)
+    }
+  }
+
+  // Private
+
+  async #finishRedirectedResponse(request, response) {
+    let responseHTML
+    try {
+      responseHTML = await response.responseHTML
+      if (!request.abortSignal.aborted) this.result = { success: true, fetchResponse: response }
+    } catch (error) {
+      if (!request.abortSignal.aborted && error?.name !== "AbortError") this.requestErrored(request, error)
+    } finally {
+      this.#finishRequest(request)
+    }
+
+    if (responseHTML && !request.abortSignal.aborted) {
+      await this.delegate.formSubmissionSucceededWithResponse(this, response, responseHTML)
+    }
+  }
+
+  #finishRequest(request) {
+    if (this.state == FormSubmissionState.stopped) return
+
+    this.#redirectedResponse = undefined
     this.state = FormSubmissionState.stopped
     prefetchCache.resume(request)
     if (this.submitter) config.forms.submitter.afterSubmit(this.submitter)
@@ -186,8 +226,6 @@ export class FormSubmission {
     })
     this.delegate.formSubmissionFinished(this)
   }
-
-  // Private
 
   setSubmitsWith() {
     if (!this.submitter || !this.submitsWith) return
@@ -203,13 +241,14 @@ export class FormSubmission {
   }
 
   resetSubmitterText() {
-    if (!this.submitter || !this.originalSubmitText) return
+    const { submitter, originalSubmitText } = this
+    if (!submitter || originalSubmitText == null) return
 
-    if (this.submitter.matches("button")) {
-      this.submitter.innerHTML = this.originalSubmitText
-    } else if (this.submitter.matches("input")) {
-      const input = this.submitter
-      input.value = this.originalSubmitText
+    this.originalSubmitText = undefined
+    if (submitter.matches("button")) {
+      submitter.innerHTML = originalSubmitText
+    } else if (submitter.matches("input")) {
+      submitter.value = originalSubmitText
     }
   }
 
