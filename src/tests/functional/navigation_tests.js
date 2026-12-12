@@ -562,6 +562,69 @@ test("double-clicking on a link", async ({ page }) => {
   expect(await visitAction(page)).toEqual("advance")
 })
 
+for (const redirected of [false, true]) {
+  test(`reports the original request timing for a ${redirected ? "redirected" : "direct"} visit`, async ({ page }) => {
+    const destination = "/src/tests/fixtures/one.html"
+    const path = redirected ? `/__turbo/redirect?path=${destination}` : destination
+    const start = new Date("2025-01-01T00:00:00Z").getTime()
+    const finish = start + 500
+    const redirectFinish = finish + 250
+
+    await page.clock.setFixedTime(start)
+    let requestIntercepted = false
+    await page.route((url) => url.pathname === (redirected ? "/__turbo/redirect" : destination), async (route) => {
+      requestIntercepted = true
+      await page.clock.setFixedTime(finish)
+      await route.continue()
+    }, { times: 1 })
+
+    await page.evaluate(({ path, redirected }) => {
+      const { adapter } = window.Turbo.session
+      const visitCompleted = adapter.visitCompleted
+      window.completedVisitTimings = []
+      adapter.visitCompleted = function (visit) {
+        window.completedVisitTimings.push(visit.getTimingMetrics())
+        visitCompleted.call(this, visit)
+      }
+
+      if (redirected) {
+        let renders = 0
+        addEventListener("turbo:before-render", (event) => {
+          if (++renders === 2) {
+            event.preventDefault()
+            window.resumeRedirectRender = event.detail.resume
+          }
+        })
+      }
+      window.Turbo.visit(path)
+    }, { path, redirected })
+
+    if (redirected) {
+      await page.waitForFunction(() => window.resumeRedirectRender)
+      await page.clock.setFixedTime(redirectFinish)
+      await page.evaluate(() => window.resumeRedirectRender())
+    }
+
+    const { url, timing } = await nextEventNamed(page, "turbo:load")
+    expect(requestIntercepted).toBe(true)
+    expect(new URL(url).pathname).toEqual(destination)
+    const originalTiming = {
+      visitStart: start,
+      requestStart: start,
+      requestEnd: finish,
+      visitEnd: finish
+    }
+    const completedVisitTimings = await page.evaluate(() => window.completedVisitTimings)
+    expect(timing).toEqual(originalTiming)
+    expect(completedVisitTimings).toEqual(redirected ? [originalTiming, {
+      visitStart: finish,
+      requestStart: finish,
+      requestEnd: finish,
+      visitEnd: redirectFinish
+    }] : [originalTiming])
+  })
+}
+
 test("does not fire turbo:load twice after following a redirect", async ({ page }) => {
   await page.evaluate(() => {
     window.turboLoadCount = 0

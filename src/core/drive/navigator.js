@@ -102,6 +102,8 @@ export class Navigator {
   }
 
   async formSubmissionFailedWithResponse(formSubmission, fetchResponse) {
+    if (formSubmission != this.formSubmission) return
+
     const responseHTML = await fetchResponse.responseHTML
     if (formSubmission != this.formSubmission) return
 
@@ -110,6 +112,8 @@ export class Navigator {
       await new ViewTransitioner().renderChange(
         this.view.shouldTransitionTo(snapshot),
         async () => {
+          if (formSubmission != this.formSubmission) return
+
           if (this.#shouldRenderError(snapshot, fetchResponse)) {
             await this.view.renderError(snapshot, this.currentVisit)
           } else {
@@ -121,7 +125,7 @@ export class Navigator {
           }
         }
       )
-      this.view.clearSnapshotCache()
+      if (formSubmission == this.formSubmission) this.view.clearSnapshotCache()
     }
   }
 

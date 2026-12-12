@@ -38,6 +38,34 @@ for (const status of [422, 500]) {
   })
 }
 
+test("a delayed view transition does not render a superseded form response", async ({ page }) => {
+  const firstTransition = await page.evaluateHandle(() => {
+    let release
+    let finished
+    const paused = new Promise((resolve) => (release = resolve))
+    const startViewTransition = document.startViewTransition
+    document.startViewTransition = (render) => {
+      document.startViewTransition = startViewTransition
+      const transition = startViewTransition(() => paused.then(render))
+      finished = transition.finished
+      return transition
+    }
+
+    return () => {
+      release()
+      return finished
+    }
+  })
+
+  await page.click("#submit-422")
+  await expect.poll(() => page.evaluate(() => window.transitionCount)).toBe(1)
+  await submitForm(page, 500)
+
+  await firstTransition.evaluate((resume) => resume())
+  await expect(page.locator("h1")).toHaveText("Internal Server Error")
+  await firstTransition.dispose()
+})
+
 test("failed form submission renders without a transition when the source page opts out", async ({ page }) => {
   await page.locator('meta[name="turbo-view-transition"]').evaluate((meta) => meta.remove())
   await submitForm(page, 422)

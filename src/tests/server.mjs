@@ -191,6 +191,16 @@ router.get("/delayed_response_body", (request, response) => {
   response.on("close", () => clearTimeout(timeout))
 })
 
+router.get("/windows1252_response", (request, response) => {
+  const body = Buffer.from(
+    '<!DOCTYPE html><html><head><title>Windows-1252</title></head><body><turbo-frame id="frame">caf\xe9</turbo-frame></body></html>',
+    "latin1"
+  )
+
+  response.set("Content-Type", "text/html; charset=windows-1252")
+  response.status(200).send(body)
+})
+
 router.post("/messages", (request, response) => {
   const params = { ...request.body, ...request.query }
   const { content, id, status, type, target, targets } = params
@@ -281,7 +291,7 @@ router.get("/frame-navigation/empty-head-fragment", (_request, response) => {
   response.type("html").send('<turbo-frame id="empty-head"><h2>Frame updated</h2></turbo-frame>')
 })
 
-router.get("/file.unknown_svg", (request, response) => {
+router.get(["/file.unknown_svg", "/file.SVG"], (request, response) => {
   response.set({
     "Content-Type": "image/svg+xml"
   })

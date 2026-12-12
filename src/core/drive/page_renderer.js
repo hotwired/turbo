@@ -1,4 +1,4 @@
-import { activateScriptElement, elementIsStylesheet, waitForLoad } from "../../util"
+import { activateScriptElement, deactivateNoscriptElements, waitForLoad } from "../../util"
 import { Renderer } from "../renderer"
 
 export class PageRenderer extends Renderer {
@@ -75,6 +75,7 @@ export class PageRenderer extends Renderer {
   }
 
   async replaceBody() {
+    deactivateNoscriptElements(this.newElement)
     await this.preservingPermanentElements(async () => {
       this.activateNewBody()
       await this.assignNewBody()
@@ -164,18 +165,7 @@ export class PageRenderer extends Renderer {
 
   activateNewBody() {
     document.adoptNode(this.newElement)
-    this.deactivateNoscriptStylesheetElements()
     this.activateNewBodyScriptElements()
-  }
-
-  deactivateNoscriptStylesheetElements() {
-    for (const noscriptElement of this.newElement.querySelectorAll("noscript")) {
-      for (const child of [...noscriptElement.children]) {
-        if (elementIsStylesheet(child)) {
-          child.remove()
-        }
-      }
-    }
   }
 
   activateNewBodyScriptElements() {
