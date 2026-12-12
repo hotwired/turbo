@@ -224,17 +224,22 @@ export class PageRenderer extends Renderer {
     const retainedStylesheets = liveStylesheets.filter((element) => !removedStylesheets.has(element))
     const incomingElements = Object.entries(this.newHeadSnapshot.detailsByOuterHTML).reverse()
     let followingStylesheet = null
+    let hasUntrackedFollowingStylesheet = false
 
     // Match retained stylesheets from the end so insertions cannot cross extra styles in the live head.
-    for (const [outerHTML, { type, elements: [element, duplicate] }] of incomingElements) {
+    for (const [outerHTML, { type, tracked, elements: [element, duplicate] }] of incomingElements) {
       if (type !== "stylesheet") continue
       if (duplicate) return
 
       const currentElement = currentElements[outerHTML]?.elements[0]
       if (currentElement) {
         if (retainedStylesheets.pop() !== currentElement) return
+
+        // A cached head can include untracked styles added by the application.
+        if (!tracked && !isDynamicStylesheet(currentElement)) hasUntrackedFollowingStylesheet = true
         followingStylesheet = currentElement
       } else if (followingStylesheet) {
+        if (hasUntrackedFollowingStylesheet) return
         insertionPoints.set(element, followingStylesheet)
       }
     }

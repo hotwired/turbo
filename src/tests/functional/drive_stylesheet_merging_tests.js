@@ -62,6 +62,44 @@ test("new stylesheets are appended when inserting earlier would cross an omitted
   await expect(page.locator('head link[rel="stylesheet"]').last()).toHaveAttribute("href", /right\.css$/)
 })
 
+for (const preview of [false, true]) {
+  test(`returning to a page preserves the stylesheet cascade ${preview ? "with" : "without"} a cached preview`, async ({ page }) => {
+    await page.locator("#go-right").evaluate((link) => new Promise((resolve) => {
+      document.addEventListener("turbo:load", () => resolve(), { once: true })
+      link.click()
+    }))
+
+    if (!preview) await page.evaluate(() => window.Turbo.cache.clear())
+
+    const renders = await page.evaluateHandle(() => {
+      const previews = []
+      document.addEventListener("turbo:render", () => {
+        previews.push(document.documentElement.hasAttribute("data-turbo-preview"))
+      })
+      return previews
+    })
+
+    let releaseResponse
+    const responseHeld = new Promise((resolve) => (releaseResponse = resolve))
+    await page.route("**/stylesheets/left.html", async (route) => {
+      await responseHeld
+      if (!route.request().failure()) await route.continue()
+    }, { times: 1 })
+
+    try {
+      await page.locator("#go-left").evaluate((link) => link.click())
+      if (preview) await expect(page.locator("html[data-turbo-preview] h1")).toHaveText("Left")
+    } finally {
+      releaseResponse()
+    }
+
+    await expect.poll(() => renders.evaluate((previews) => previews)).toEqual(preview ? [true, false] : [false])
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(128, 0, 0)")
+    await expect(page.locator('#added-style ~ link[href="/src/tests/fixtures/stylesheets/left.css"]')).toBeAttached()
+    await renders.dispose()
+  })
+}
+
 async function visitReplacement(page) {
   await page.evaluate(() => {
     window.visitCompleted = new Promise((resolve) => {
