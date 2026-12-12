@@ -78,6 +78,16 @@ export function parseHTMLDocument(html = "") {
   return new DOMParser().parseFromString(html, "text/html")
 }
 
+// DOMParser parses <noscript> contents as elements. Turn them into text before
+// matching permanent elements or adopting the nodes, which can load images.
+export function deactivateNoscriptElements(root) {
+  for (const noscriptElement of root.querySelectorAll("noscript")) {
+    if (noscriptElement.namespaceURI === "http://www.w3.org/1999/xhtml") {
+      noscriptElement.textContent = noscriptElement.innerHTML
+    }
+  }
+}
+
 export function unindent(strings, ...values) {
   const lines = interpolate(strings, values).replace(/^\n/, "").split("\n")
   const match = lines[0].match(/^\s+/)
