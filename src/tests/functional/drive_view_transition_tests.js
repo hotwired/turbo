@@ -80,3 +80,30 @@ test("navigating a frame with data-turbo-action does not trigger a view transiti
   expect(await page.evaluate(() => document.body === window.initialBody)).toEqual(true)
   expect(await page.evaluate(() => window.startViewTransitionCalled)).toEqual(undefined)
 })
+
+test("refresh streams skip the transition and keep the next navigation animated", async ({ page }) => {
+  await page.locator("h1").evaluate((heading) => (heading.textContent = "Stale"))
+  await page.evaluate(async () => {
+    const loaded = new Promise((resolve) => document.addEventListener("turbo:load", resolve, { once: true }))
+    window.Turbo.renderStreamMessage('<turbo-stream action="refresh" method="morph"></turbo-stream>')
+    await loaded
+  })
+
+  await expect(page.locator("h1")).toHaveText("Left")
+  await expect(page.locator('meta[name="turbo-view-transition"]')).toHaveAttribute("content", "true")
+  expect(await page.evaluate(() => window.startViewTransitionCalled)).toBeUndefined()
+
+  await page.locator("#go-right").click()
+  await nextBody(page)
+  expect(await page.evaluate(() => window.startViewTransitionCalled)).toEqual(true)
+})
+
+test("explicitly replacing the current page can still animate", async ({ page }) => {
+  await page.evaluate(async () => {
+    const loaded = new Promise((resolve) => document.addEventListener("turbo:load", resolve, { once: true }))
+    window.Turbo.visit(location.href, { action: "replace" })
+    await loaded
+  })
+
+  expect(await page.evaluate(() => window.startViewTransitionCalled)).toEqual(true)
+})

@@ -13,7 +13,7 @@ const defaultOptions = {
   updateHistory: true,
   shouldCacheSnapshot: true,
   acceptsStreamResponse: false,
-  refresh: {},
+  refresh: undefined,
   scroll: undefined
 }
 
@@ -467,7 +467,9 @@ export class Visit {
   }
 
   async renderPageSnapshot(snapshot, isPreview) {
-    await this.viewTransitioner.renderChange(this.willRender && this.view.shouldTransitionTo(snapshot), async () => {
+    const shouldTransition = this.willRender && !this.refresh && this.view.shouldTransitionTo(snapshot)
+
+    await this.viewTransitioner.renderChange(shouldTransition, async () => {
       await this.view.renderPage(snapshot, isPreview, this.willRender, this)
       this.performScroll()
     })
