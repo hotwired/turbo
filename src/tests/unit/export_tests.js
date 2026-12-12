@@ -10,7 +10,6 @@ test("Turbo interface", () => {
   assert.equal(typeof Turbo.connectStreamSource, "function")
   assert.equal(typeof Turbo.disconnectStreamSource, "function")
   assert.equal(typeof Turbo.renderStreamMessage, "function")
-  assert.equal(typeof Turbo.clearCache, "function")
   assert.equal(typeof Turbo.setProgressBarDelay, "function")
   assert.equal(typeof Turbo.setConfirmMethod, "function")
   assert.equal(typeof Turbo.setFormMode, "function")
@@ -43,6 +42,19 @@ test("Session interface", () => {
   assert.equal(false, config.drive.enabled)
   assert.equal("off", session.formMode)
   assert.equal("off", config.forms.mode)
+})
+
+test("config.drive.prefetchDelay is configurable", () => {
+  const { config } = Turbo
+
+  assert.equal(100, config.drive.prefetchDelay)
+
+  config.drive.prefetchDelay = 200
+
+  assert.equal(200, config.drive.prefetchDelay)
+
+  // Reset to default
+  config.drive.prefetchDelay = 100
 })
 
 test("StreamActions interface", () => {

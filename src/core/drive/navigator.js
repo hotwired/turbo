@@ -1,8 +1,9 @@
 import { getVisitAction } from "../../util"
-import { FormSubmission } from "./form_submission"
-import { expandURL, getAnchor, getRequestURL } from "../url"
+import { FormSubmission, FormSubmissionState } from "./form_submission"
+import { expandURL } from "../url"
 import { Visit } from "./visit"
 import { PageSnapshot } from "./page_snapshot"
+import { ViewTransitioner } from "./view_transitioner"
 
 export class Navigator {
   constructor(delegate) {
@@ -59,6 +60,12 @@ export class Navigator {
     return this.delegate.history
   }
 
+  get isFormSubmissionInFlight() {
+    const state = this.formSubmission?.state
+    const { requesting, waiting, receiving } = FormSubmissionState
+    return state === requesting || state === waiting || state === receiving
+  }
+
   // Form submission delegate
 
   formSubmissionStarted(formSubmission) {
@@ -68,9 +75,10 @@ export class Navigator {
     }
   }
 
-  async formSubmissionSucceededWithResponse(formSubmission, fetchResponse) {
+  async formSubmissionSucceededWithResponse(formSubmission, fetchResponse, responseHTML) {
     if (formSubmission == this.formSubmission) {
-      const responseHTML = await fetchResponse.responseHTML
+      responseHTML = await (responseHTML ?? fetchResponse.responseHTML)
+      if (formSubmission != this.formSubmission) return
       if (responseHTML) {
         const shouldCacheSnapshot = formSubmission.isSafe
         if (!shouldCacheSnapshot) {
@@ -89,20 +97,35 @@ export class Navigator {
     }
   }
 
+  formSubmissionSucceededWithStreamResponse(_formSubmission, _fetchResponse) {
+    this.view.clearSnapshotCache()
+  }
+
   async formSubmissionFailedWithResponse(formSubmission, fetchResponse) {
+    if (formSubmission != this.formSubmission) return
+
     const responseHTML = await fetchResponse.responseHTML
+    if (formSubmission != this.formSubmission) return
 
     if (responseHTML) {
       const snapshot = PageSnapshot.fromHTMLString(responseHTML)
-      if (fetchResponse.serverError) {
-        await this.view.renderError(snapshot, this.currentVisit)
-      } else {
-        await this.view.renderPage(snapshot, false, true, this.currentVisit)
-      }
-      if(!snapshot.shouldPreserveScrollPosition) {
-        this.view.scrollToTop()
-      }
-      this.view.clearSnapshotCache()
+      await new ViewTransitioner().renderChange(
+        this.view.shouldTransitionTo(snapshot),
+        async () => {
+          if (formSubmission != this.formSubmission) return
+
+          if (this.#shouldRenderError(snapshot, fetchResponse)) {
+            await this.view.renderError(snapshot, this.currentVisit)
+          } else {
+            const reloadLocation = formSubmission.isSafe ? fetchResponse.location : undefined
+            await this.view.renderPage(snapshot, false, true, this.currentVisit, reloadLocation)
+          }
+          if (snapshot.refreshScroll !== "preserve") {
+            this.view.scrollToTop()
+          }
+        }
+      )
+      if (formSubmission == this.formSubmission) this.view.clearSnapshotCache()
     }
   }
 
@@ -139,20 +162,10 @@ export class Navigator {
     delete this.currentVisit
   }
 
+  // Same-page links are no longer handled with a Visit.
+  // This method is still needed for Turbo Native adapters.
   locationWithActionIsSamePage(location, action) {
-    const anchor = getAnchor(location)
-    const currentAnchor = getAnchor(this.view.lastRenderedLocation)
-    const isRestorationToTop = action === "restore" && typeof anchor === "undefined"
-
-    return (
-      action !== "replace" &&
-      getRequestURL(location) === getRequestURL(this.view.lastRenderedLocation) &&
-      (isRestorationToTop || (anchor != null && anchor !== currentAnchor))
-    )
-  }
-
-  visitScrolledToSamePageLocation(oldURL, newURL) {
-    this.delegate.visitScrolledToSamePageLocation(oldURL, newURL)
+    return false
   }
 
   // Visits
@@ -173,5 +186,13 @@ export class Navigator {
   #getDefaultAction(fetchResponse) {
     const sameLocationRedirect = fetchResponse.redirected && fetchResponse.location.href === this.location?.href
     return sameLocationRedirect ? "replace" : "advance"
+  }
+
+  #shouldRenderError(snapshot, fetchResponse) {
+    const currentSignature = this.view.snapshot.headSnapshot.trackedElementSignature
+    const newSignature = snapshot.headSnapshot.trackedElementSignature
+
+    return fetchResponse.serverError ||
+      (fetchResponse.clientError && snapshot.isVisitable && currentSignature !== "" && newSignature === "")
   }
 }

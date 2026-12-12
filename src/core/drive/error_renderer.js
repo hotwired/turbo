@@ -1,4 +1,4 @@
-import { activateScriptElement } from "../../util"
+import { activateScriptElement, deactivateNoscriptElements } from "../../util"
 import { Renderer } from "../renderer"
 
 export class ErrorRenderer extends Renderer {
@@ -9,12 +9,15 @@ export class ErrorRenderer extends Renderer {
   }
 
   async render() {
+    this.#setLanguage()
     this.replaceHeadAndBody()
     this.activateScriptElements()
   }
 
   replaceHeadAndBody() {
     const { documentElement, head } = document
+    deactivateNoscriptElements(this.newHead)
+    deactivateNoscriptElements(this.newElement)
     documentElement.replaceChild(this.newHead, head)
     this.renderElement(this.currentElement, this.newElement)
   }
@@ -35,5 +38,20 @@ export class ErrorRenderer extends Renderer {
 
   get scriptElements() {
     return document.documentElement.querySelectorAll("script")
+  }
+
+  // Private
+
+  #setLanguage() {
+    const { documentElement } = this.currentSnapshot
+
+    for (const attribute of ["lang", "dir"]) {
+      const value = this.newSnapshot[attribute]
+      if (value) {
+        documentElement.setAttribute(attribute, value)
+      } else {
+        documentElement.removeAttribute(attribute)
+      }
+    }
   }
 }

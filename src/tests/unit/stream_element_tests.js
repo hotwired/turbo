@@ -1,7 +1,7 @@
 import { StreamElement } from "../../elements"
 import { nextAnimationFrame } from "../../util"
 import { DOMTestCase } from "../helpers/dom_test_case"
-import { assert } from "@open-wc/testing"
+import { assert, waitUntil } from "@open-wc/testing"
 import { sleep } from "../helpers/page"
 import * as Turbo from "../../index"
 
@@ -208,6 +208,17 @@ test("action=after", async () => {
   assert.isNull(element.parentElement)
 })
 
+
+test("action=after with children ID already present in target", async () => {
+  subject.fixtureHTML = `<div id="hello"><div id="top">Top</div><div id="middle">Middle</div><div id="bottom">Bottom</div></div>`
+  const element = createStreamElement("after", "top", createTemplateElement(' <div id="middle">New Middle</div> tail1 '))
+
+  subject.append(element)
+  await nextAnimationFrame()
+
+  assert.equal(subject.find("#hello")?.textContent, "Top New Middle tail1 Bottom")
+})
+
 test("action=before", async () => {
   const element = createStreamElement("before", "hello", createTemplateElement(`<h1 id="before">Before Turbo</h1>`))
   assert.equal(subject.find("#hello")?.textContent, "Hello Turbo")
@@ -221,56 +232,51 @@ test("action=before", async () => {
   assert.isNull(element.parentElement)
 })
 
-test("test action=refresh processed when no request id", async () => {
-  await assertRefreshProcessed(() => {
-    triggerRefresh()
-  })
+
+test("action=before with children ID already present in target", async () => {
+  subject.fixtureHTML = `<div id="hello"><div id="top">Top</div><div id="middle">Middle</div><div id="bottom">Bottom</div></div>`
+  const element = createStreamElement("before", "bottom", createTemplateElement(' <div id="middle">New Middle</div> tail1 '))
+
+  subject.append(element)
+  await nextAnimationFrame()
+
+  assert.equal(subject.find("#hello")?.textContent, "Top New Middle tail1 Bottom")
 })
 
-test("test action=refresh discarded when matching request id for same URL", async () => {
-  await assertRefreshNotProcessed(() => {
-    const currentUrl = document.baseURI
-    Turbo.session.recentRequests.markUrlAsRefreshed("123", currentUrl)
-    triggerRefresh("123")
-  })
+test("test action=refresh", async () => {
+  document.body.setAttribute("data-modified", "")
+  assert.ok(document.body.hasAttribute("data-modified"))
+
+  const element = createStreamElement("refresh")
+  let refreshCompleted = false
+  const onLoad = () => {
+    refreshCompleted = true
+  }
+  document.addEventListener("turbo:load", onLoad, { once: true })
+
+  try {
+    subject.append(element)
+    await waitUntil(() => refreshCompleted, "refresh did not finish", { timeout: 1500 })
+  } finally {
+    document.removeEventListener("turbo:load", onLoad)
+  }
+
+  assert.notOk(document.body.hasAttribute("data-modified"))
 })
 
-test("test action=refresh for current URL processed for different request id", async () => {
-  const currentUrl = document.baseURI
+test("test action=refresh discarded when matching request id", async () => {
+  Turbo.session.recentRequests.add("123")
 
-  await assertRefreshProcessed(() => {
-    Turbo.session.recentRequests.markUrlAsRefreshed("789", currentUrl)
-    triggerRefresh("999")
-  })
+  document.body.setAttribute("data-modified", "")
+  assert.ok(document.body.hasAttribute("data-modified"))
 
-  await assertRefreshNotProcessed(() => {
-    triggerRefresh("999")
-  })
-})
+  const element = createStreamElement("refresh")
+  element.setAttribute("request-id", "123")
+  subject.append(element)
 
-test("test action=refresh for current URL processed when no request id", async () => {
-  await assertRefreshProcessed(() => {
-    const currentUrl = document.baseURI
-    Turbo.session.recentRequests.markUrlAsRefreshed("123", currentUrl)
-    triggerRefresh()
-  })
-})
+  await sleep(250)
 
-test("test action=refresh processed when request id has not refreshed current URL", async () => {
-  await assertRefreshProcessed(() => {
-    Turbo.session.recentRequests.markUrlAsRefreshed("456", "http://example.com/other-page")
-    triggerRefresh("456")
-  })
-})
-
-test("test action=refresh discards multiple refreshes for same URL and request id", async () => {
-  await assertRefreshProcessed(() => {
-    triggerRefresh("duplicate-test")
-  })
-
-  await assertRefreshNotProcessed(() => {
-    triggerRefresh("duplicate-test")
-  })
+  assert.ok(document.body.hasAttribute("data-modified"))
 })
 
 test("action=replace method=morph", async () => {
@@ -314,31 +320,3 @@ test("action=update method=morph", async () => {
   assert.ok(subject.find("div#hello > h1#hello-child-element"))
   assert.equal(subject.find("div#hello > h1#hello-child-element").textContent, "Hello Turbo Morphed")
 })
-
-const assertRefreshProcessed = async (callback) => {
-  document.body.setAttribute("data-modified", "")
-  assert.ok(document.body.hasAttribute("data-modified"))
-
-  callback()
-
-  await sleep(250)
-  assert.notOk(document.body.hasAttribute("data-modified"))
-}
-
-const assertRefreshNotProcessed = async (callback) => {
-  document.body.setAttribute("data-modified", "")
-  assert.ok(document.body.hasAttribute("data-modified"))
-
-  callback()
-
-  await sleep(250)
-  assert.ok(document.body.hasAttribute("data-modified"))
-}
-
-const triggerRefresh = (requestId) => {
-  const element1 = createStreamElement("refresh")
-  if (requestId) {
-    element1.setAttribute("request-id", requestId)
-  }
-  subject.append(element1)
-}

@@ -23,11 +23,6 @@ router.use((request, response, next) => {
   }
 })
 
-router.post("/simple-redirect", (request, response) => {
-  const { path } = request.body
-  response.redirect(303, path)
-})
-
 router.post("/redirect", (request, response) => {
   const { path, sleep, ...query } = request.body
   const { pathname, query: searchParams } = url.parse(
@@ -59,6 +54,8 @@ router.post("/refresh", (request, response) => {
   setTimeout(() => response.redirect("back"), parseInt(sleep || "0", 10))
 })
 
+router.route("/native_form_history").get(renderNativeFormHistory).post(renderNativeFormHistory)
+
 router.post("/reject/tall", (request, response) => {
   const { status } = request.body
   const fixture = path.join(__dirname, `../../src/tests/fixtures/422_tall.html`)
@@ -66,10 +63,45 @@ router.post("/reject/tall", (request, response) => {
   response.status(parseInt(status || "422", 10)).sendFile(fixture)
 })
 
+router.post("/reject/exceptional", (_request, response) => {
+  const fixture = path.join(__dirname, "fixtures/422_exceptional.html")
+
+  response.status(422).sendFile(fixture)
+})
+
+router.post("/reject/tracked-assets", (_request, response) => {
+  const fixture = path.join(__dirname, "fixtures/422_tracked_assets.html")
+
+  response.status(422).sendFile(fixture)
+})
+
+router.get("/get-form-reload-error", (request, response) => {
+  const fixture = path.join(__dirname, "fixtures/get_form_reload_error.html")
+  let html = fs.readFileSync(fixture, "utf8")
+
+  if (request.query.compatible === "true") {
+    html = html.replace(
+      /<script id="form-reload-version"[\s\S]*?<\/script>/,
+      '<script id="form-reload-version" data-turbo-track="reload">window.formReloadVersion = "source"</script>'
+    )
+  }
+  if (request.query.reload === "true") {
+    html = html.replace("</head>", '<meta name="turbo-visit-control" content="reload"></head>')
+  }
+
+  response.type("html").status(422).send(html)
+})
+
 router.post("/reject/morph", (request, response) => {
-  const { status, path: requestPath } = request.body
-  const { pathname } = url.parse(requestPath ?? "/src/tests/fixtures/422_morph.html", true)
-  const fixture = path.join(__dirname, `../../${pathname}`)
+  const { status } = request.body
+  const fixture = path.join(__dirname, `../../src/tests/fixtures/422_morph.html`)
+
+  response.status(parseInt(status || "422", 10)).sendFile(fixture)
+})
+
+router.post("/reject/view-transition", (request, response) => {
+  const { status } = request.body
+  const fixture = path.join(__dirname, `../../src/tests/fixtures/form_view_transition_${status}.html`)
 
   response.status(parseInt(status || "422", 10)).sendFile(fixture)
 })
@@ -81,6 +113,14 @@ router.post("/reject", (request, response) => {
   response.status(parseInt(status || "422", 10)).sendFile(fixture)
 })
 
+router.get("/error_scroll/:status/:scroll", (request, response) => {
+  const isVisit = request.get("X-Turbo-Request-Id") !== undefined
+  const fixture = path.join(__dirname, `fixtures/error_scroll_${isVisit ? "destination" : "source"}.html`)
+  const html = fs.readFileSync(fixture, "utf8").replace("$SCROLL_MODE", request.params.scroll)
+
+  response.type("html").status(isVisit ? parseInt(request.params.status, 10) : 200).send(html)
+})
+
 router.get("/headers", (request, response) => {
   const template = fs.readFileSync("src/tests/fixtures/headers.html").toString()
   response
@@ -89,10 +129,76 @@ router.get("/headers", (request, response) => {
     .send(template.replace("$HEADERS", JSON.stringify(request.headers, null, 4)))
 })
 
+for (const name of ["source", "destination"]) {
+  router.get(`/csp_nonce/${name}`, (_request, response) => {
+    const fixture = path.join(__dirname, `fixtures/csp_nonce_${name}.html`)
+    response.set(
+      "Content-Security-Policy",
+      "script-src 'nonce-turbo-test-nonce' 'nonce-explicit-test-nonce'; style-src 'unsafe-inline'"
+    )
+    response.sendFile(fixture)
+  })
+}
+
+router.get("/content_security_policy/:policy", (request, response) => {
+  const base = "default-src 'none'; script-src 'self'; connect-src 'self'"
+  const policies = {
+    none: "default-src 'none'",
+    scripts: base,
+    self: `${base}; style-src 'self'`,
+    inline: `${base}; style-src 'unsafe-inline'`,
+    nonce: `${base}; style-src 'nonce-123'`
+  }
+  if (request.params.policy === "hash") {
+    const hash = request.query.hash
+    if (typeof hash !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(hash)) return response.sendStatus(400)
+    policies.hash = `${base}; style-src 'sha256-${hash}'`
+  }
+  const policy = policies[request.params.policy]
+  if (typeof policy !== "string") return response.sendStatus(404)
+
+  response.set("Content-Security-Policy", policy)
+  response.sendFile(path.join(__dirname, "fixtures/content_security_policy.html"))
+})
+
 router.get("/delayed_response", (request, response) => {
   const { status } = request.query
   const fixture = path.join(__dirname, "../../src/tests/fixtures/one.html")
   setTimeout(() => response.status(parseInt(status || "200")).sendFile(fixture), 1000)
+})
+
+router.get("/interrupted_response", (request, response) => {
+  const { status } = request.query
+  response.type("html").status(parseInt(status || "200")).write("<!DOCTYPE html><html><head><title>Interrupted</title></head><body>")
+  setTimeout(() => response.destroy(), 100)
+})
+
+router.get("/delayed_response_body", (request, response) => {
+  const { status, disconnect } = request.query
+  const fixture = fs.readFileSync(path.join(__dirname, "fixtures/frames/frame.html"), "utf8")
+  const [head, body] = fixture.split("<body>")
+
+  response.type("html").status(parseInt(status || "200", 10))
+  response.write(`${head}<body>`)
+
+  const timeout = setTimeout(() => {
+    if (disconnect) {
+      response.destroy()
+    } else {
+      response.end(body)
+    }
+  }, 1000)
+  response.on("close", () => clearTimeout(timeout))
+})
+
+router.get("/windows1252_response", (request, response) => {
+  const body = Buffer.from(
+    '<!DOCTYPE html><html><head><title>Windows-1252</title></head><body><turbo-frame id="frame">caf\xe9</turbo-frame></body></html>',
+    "latin1"
+  )
+
+  response.set("Content-Type", "text/html; charset=windows-1252")
+  response.status(200).send(body)
 })
 
 router.post("/messages", (request, response) => {
@@ -181,7 +287,11 @@ router.get("/messages", (request, response) => {
   streamResponses.add(response)
 })
 
-router.get("/file.unknown_svg", (request, response) => {
+router.get("/frame-navigation/empty-head-fragment", (_request, response) => {
+  response.type("html").send('<turbo-frame id="empty-head"><h2>Frame updated</h2></turbo-frame>')
+})
+
+router.get(["/file.unknown_svg", "/file.SVG"], (request, response) => {
   response.set({
     "Content-Type": "image/svg+xml"
   })
@@ -195,12 +305,28 @@ router.get("/file.unknown_html", (request, response) => {
   response.sendFile(path.join(__dirname, "../../src/tests/fixtures/visit.html"))
 })
 
+router.get("/download", (request, response) => {
+  response.download(path.join(__dirname, "../../src/tests/fixtures/svg.svg"))
+})
+
 function receiveMessage(content, id, target) {
   const data = renderSSEData(renderMessage(content, id, target))
   for (const response of streamResponses) {
     console.log("delivering message to stream", response.socket?.remotePort)
     response.write(data)
   }
+}
+
+function renderNativeFormHistory(request, response) {
+  const fixture = path.join(__dirname, "fixtures/native_form_history.html")
+  const turboScript = request.query.turbo === "false" ? "" : '<script src="/dist/turbo.es2017-umd.js" data-turbo-track="reload"></script>'
+  const message = typeof request.body.message === "string" ? request.body.message : ""
+  const html = fs.readFileSync(fixture, "utf8")
+    .replace("$TURBO_SCRIPT", turboScript)
+    .replace("$REQUEST_METHOD", request.method)
+    .replace("$SUBMITTED_MESSAGE", escapeHTML(message))
+
+  response.type("html").send(html)
 }
 
 function renderMessage(content, id, target = "messages") {

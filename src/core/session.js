@@ -8,6 +8,7 @@ import { LinkClickObserver } from "../observers/link_click_observer"
 import { FormLinkClickObserver } from "../observers/form_link_click_observer"
 import { getAction, expandURL, locationIsVisitable } from "./url"
 import { Navigator } from "./drive/navigator"
+import { Visit, VisitState } from "./drive/visit"
 import { PageObserver } from "../observers/page_observer"
 import { ScrollObserver } from "../observers/scroll_observer"
 import { StreamMessage } from "./streams/stream_message"
@@ -16,6 +17,8 @@ import { StreamObserver } from "../observers/stream_observer"
 import { clearBusyState, dispatch, findClosestRecursively, getVisitAction, markAsBusy, debounce } from "../util"
 import { PageView } from "./drive/page_view"
 import { FrameElement } from "../elements/frame_element"
+import { FrameFormRefreshes } from "./frames/frame_form_refreshes"
+import { trackFetchRequestId } from "../http/fetch_request"
 import { Preloader } from "./drive/preloader"
 import { Cache } from "./cache"
 import { config } from "./config"
@@ -41,9 +44,11 @@ export class Session {
   enabled = true
   started = false
   #pageRefreshDebouncePeriod = 150
+  #frameFormRefreshes
 
   constructor(recentRequests) {
     this.recentRequests = recentRequests
+    this.#frameFormRefreshes = new FrameFormRefreshes(recentRequests.maxSize)
     this.preloader = new Preloader(this, this.view.snapshotCache)
     this.debouncedRefresh = this.refresh
     this.pageRefreshDebouncePeriod = this.pageRefreshDebouncePeriod
@@ -105,15 +110,14 @@ export class Session {
     }
   }
 
-  refresh(url, requestId) {
-    const hasAlreadyRefreshedThisUrl = requestId && this.recentRequests.hasRefreshedUrl(requestId, url)
-    const isCurrentUrl = url === document.baseURI
+  refresh(url, options = {}) {
+    options = typeof options === "string" ? { requestId: options } : options
+    const canRefreshPage =
+      url === document.baseURI && !this.navigator.currentVisit && !this.navigator.isFormSubmissionInFlight
 
-    if (!hasAlreadyRefreshedThisUrl && !this.navigator.currentVisit && isCurrentUrl) {
-      if (requestId) {
-        this.recentRequests.markUrlAsRefreshed(requestId, url)
-      }
-      this.visit(url, { action: "replace", shouldCacheSnapshot: false })
+    if (canRefreshPage && this.#acceptPageRefresh(url, options)) {
+      const { method, scroll } = options
+      this.visit(url, { action: "replace", shouldCacheSnapshot: false, refresh: { method, scroll } })
     }
   }
 
@@ -203,8 +207,17 @@ export class Session {
 
   // History delegate
 
-  historyPoppedToLocationWithRestorationIdentifierAndDirection(location, restorationIdentifier, direction) {
-    if (this.enabled) {
+  historyPoppedToLocationWithRestorationIdentifierAndDirection(location, restorationIdentifier, direction, isSameDocument = false) {
+    // Pending visits must keep the normal cancellation and render ordering.
+    if (isSameDocument && this.navigator.currentVisit?.state !== VisitState.started) {
+      this.view.lastRenderedLocation = location
+      const { scrollPosition } = this.history.getRestorationDataForIdentifier(restorationIdentifier)
+      if (scrollPosition) {
+        this.view.scrollToPosition(scrollPosition)
+      } else {
+        this.view.scrollToAnchorFromLocation(location)
+      }
+    } else if (this.enabled) {
       this.navigator.startVisit(location, restorationIdentifier, {
         action: "restore",
         historyChanged: true,
@@ -214,6 +227,12 @@ export class Session {
       this.adapter.pageInvalidated({
         reason: "turbo_disabled"
       })
+    }
+  }
+
+  historyPoppedWithEmptyState(location) {
+    if (this.history.entryDocumentIdentifier === this.history.renderedDocumentIdentifier) {
+      this.view.lastRenderedLocation = location
     }
   }
 
@@ -261,7 +280,7 @@ export class Session {
   // Navigator delegate
 
   allowsVisitingLocationWithAction(location, action) {
-    return this.locationWithActionIsSamePage(location, action) || this.applicationAllowsVisitingLocation(location)
+    return this.applicationAllowsVisitingLocation(location)
   }
 
   visitProposedToLocation(location, options) {
@@ -277,23 +296,15 @@ export class Session {
       this.view.markVisitDirection(visit.direction)
     }
     extendURLWithDeprecatedProperties(visit.location)
-    if (!visit.silent) {
-      this.notifyApplicationAfterVisitingLocation(visit.location, visit.action)
-    }
+    this.notifyApplicationAfterVisitingLocation(visit.location, visit.action)
   }
 
   visitCompleted(visit) {
     this.view.unmarkVisitDirection()
     clearBusyState(document.documentElement)
-    this.notifyApplicationAfterPageLoad(visit.getTimingMetrics())
-  }
-
-  locationWithActionIsSamePage(location, action) {
-    return this.navigator.locationWithActionIsSamePage(location, action)
-  }
-
-  visitScrolledToSamePageLocation(oldURL, newURL) {
-    this.notifyApplicationAfterVisitingSamePageLocation(oldURL, newURL)
+    if (!this.view.forceReloaded) {
+      this.notifyApplicationAfterPageLoad(Visit.getPageLoadTimingMetrics(visit))
+    }
   }
 
   // Form submit observer delegate
@@ -335,9 +346,7 @@ export class Session {
   // Page view delegate
 
   viewWillCacheSnapshot() {
-    if (!this.navigator.currentVisit?.silent) {
-      this.notifyApplicationBeforeCachingSnapshot()
-    }
+    this.notifyApplicationBeforeCachingSnapshot()
   }
 
   allowsImmediateRender({ element }, options) {
@@ -369,12 +378,27 @@ export class Session {
 
   // Frame element
 
-  frameLoaded(frame) {
-    this.notifyApplicationAfterFrameLoad(frame)
+  frameNavigationStarted(frame, formRequest) {
+    if (formRequest) {
+      const refresh = this.#frameFormRefreshes.start(frame, document.baseURI, this.history.renderedDocumentIdentifier)
+      trackFetchRequestId(formRequest, (requestId) => this.#frameFormRefreshes.register(requestId, refresh))
+
+      return () => {
+        const options = this.#frameFormRefreshes.frameRendered(refresh)
+        // The stream already went through the page refresh debounce.
+        if (options) this.debouncedRefresh(refresh.url, options)
+      }
+    } else {
+      this.#frameFormRefreshes.clearForFrame(frame)
+    }
   }
 
   frameRendered(fetchResponse, frame) {
     this.notifyApplicationAfterFrameRender(fetchResponse, frame)
+  }
+
+  frameLoaded(frame) {
+    this.notifyApplicationAfterFrameLoad(frame)
   }
 
   // Application events
@@ -429,15 +453,6 @@ export class Session {
     })
   }
 
-  notifyApplicationAfterVisitingSamePageLocation(oldURL, newURL) {
-    dispatchEvent(
-      new HashChangeEvent("hashchange", {
-        oldURL: oldURL.toString(),
-        newURL: newURL.toString()
-      })
-    )
-  }
-
   notifyApplicationAfterFrameLoad(frame) {
     return dispatch("turbo:frame-load", { target: frame })
   }
@@ -456,7 +471,7 @@ export class Session {
     if (config.forms.mode == "off") {
       return false
     } else {
-      const submitterIsNavigatable = submitter ? this.elementIsNavigatable(submitter) : true
+      const submitterIsNavigatable = this.submitterIsNavigatable(submitter)
 
       if (config.forms.mode == "optin") {
         return submitterIsNavigatable && form.closest('[data-turbo="true"]') != null
@@ -464,6 +479,16 @@ export class Session {
         return submitterIsNavigatable && this.elementIsNavigatable(form)
       }
     }
+  }
+
+  submitterIsNavigatable(submitter) {
+    if (!submitter) return true
+
+    if (submitter.hasAttribute("form") && submitter.form instanceof HTMLFormElement) {
+      return submitter.getAttribute("data-turbo") != "false"
+    }
+
+    return this.elementIsNavigatable(submitter)
   }
 
   elementIsNavigatable(element) {
@@ -489,6 +514,16 @@ export class Session {
   }
 
   // Private
+
+  #acceptPageRefresh(url, options) {
+    const { requestId } = options
+    const frameRefreshDecision = this.#frameFormRefreshes.receiveRefresh(
+      url,
+      options,
+      this.history.renderedDocumentIdentifier
+    )
+    return frameRefreshDecision ?? !(requestId && this.recentRequests.has(requestId))
+  }
 
   getActionForLink(link) {
     return getVisitAction(link) || "advance"

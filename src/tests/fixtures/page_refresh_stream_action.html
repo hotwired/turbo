@@ -9,12 +9,13 @@
 <body>
   <form id="refresh" method="post" action="/__turbo/refreshes">
     <button>Refresh</button>
-    <input id="request-id-input" type="hidden" name="requestId" value="">
+    <input id="request-id" type="hidden" name="requestId" value="">
   </form>
 
   <div id="content">
     <span>Hello</span>
     <a id="regular-link" href="/src/tests/fixtures/one.html">Regular link</a>
   </div>
+  <turbo-frame id="frame" data-turbo-permanent></turbo-frame>
 </body>
 </html>
