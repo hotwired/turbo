@@ -48,6 +48,7 @@ export const Direction = {
 
 export class Visit {
   #documentIdentifier
+  #previewAnchorPosition
   #redirectedFromTiming
 
   static getPageLoadTimingMetrics(visit) {
@@ -470,8 +471,17 @@ export class Visit {
     const shouldTransition = this.willRender && !this.refresh && this.view.shouldTransitionTo(snapshot)
 
     await this.viewTransitioner.renderChange(shouldTransition, async () => {
+      const position = this.#previewAnchorPosition
+      if (position && position.x === window.scrollX && position.y === window.scrollY) {
+        this.scrolled = false
+      }
+
       await this.view.renderPage(snapshot, isPreview, this.willRender, this)
       this.performScroll()
+
+      if (isPreview && this.willRender && this.scrolled && getAnchor(this.location)) {
+        this.#previewAnchorPosition = { x: window.scrollX, y: window.scrollY }
+      }
     })
   }
 

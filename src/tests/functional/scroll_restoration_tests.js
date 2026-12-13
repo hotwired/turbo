@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 import {
   clickWithoutScrolling,
+  isScrolledToSelector,
   nextBeat,
   nextEventNamed,
   readEventLogs,
@@ -14,6 +15,21 @@ test("landing on an anchor", async ({ page }) => {
   await nextBeat()
   const { y: yAfterLoading } = await scrollPosition(page)
   expect(yAfterLoading).not.toEqual(0)
+})
+
+test("scrolls to an anchor that moved since the cached preview", async ({ page }) => {
+  await visitCachedAnchor(page)
+  await nextEventNamed(page, "turbo:load")
+
+  expect(await isScrolledToSelector(page, "#element-id")).toEqual(true)
+})
+
+test("keeps a user's scroll position after a cached anchor preview", async ({ page }) => {
+  await visitCachedAnchor(page)
+  await page.evaluate(() => window.scrollTo(0, 300))
+  await nextEventNamed(page, "turbo:load")
+
+  expect(Math.abs((await scrollPosition(page)).y - 300)).toBeLessThan(2)
 })
 
 test("reloading after scrolling", async ({ page }) => {
@@ -99,4 +115,16 @@ async function assertScrollsToTopAfterFrameNavigation(page, action) {
   await expect(page).toHaveURL(/scroll_restoration\.html/)
 
   expect((await scrollPosition(page)).y).toEqual(0)
+}
+
+async function visitCachedAnchor(page) {
+  await page.goto("/__turbo/delayed_response")
+  await readEventLogs(page)
+  await page.locator("#element-id").evaluate(element => element.style.marginTop = "100px")
+  await page.evaluate(() => window.Turbo.visit("/src/tests/fixtures/one.html"))
+  await nextEventNamed(page, "turbo:load")
+
+  await page.evaluate(() => window.Turbo.visit("/__turbo/delayed_response#element-id"))
+  await expect(page.locator("html[data-turbo-preview] #element-id")).toBeInViewport()
+  await expect.poll(() => isScrolledToSelector(page, "#element-id")).toEqual(true)
 }
