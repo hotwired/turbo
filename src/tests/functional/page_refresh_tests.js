@@ -6,7 +6,10 @@ import {
   noNextEventOnTarget,
   noNextEventNamed,
   getSearchParam,
-  refreshWithStream
+  readEventLogs,
+  refreshWithStream,
+  willChangeBody,
+  withPathname
 } from "../helpers/page"
 
 test("renders a page refresh with morphing", async ({ page }) => {
@@ -502,6 +505,101 @@ test("doesn't render previews when morphing", async ({ page }) => {
   const title = page.locator("h1")
   await expect(title).toHaveText("Page to be refreshed")
 })
+
+const promotedPath = "/__turbo/page-refresh/promoted"
+
+for (const { label, action, target } of [
+  { label: "link with data-turbo-action=advance", action: "advance", target: "link" },
+  { label: "frame with data-turbo-action=advance", action: "advance", target: "frame" },
+  { label: "link with data-turbo-action=replace", action: "replace", target: "link" },
+  { label: "frame with data-turbo-action=replace", action: "replace", target: "frame" }
+]) {
+  test(`morphs a stream refresh after promoting a frame via ${label}`, async ({ page }) => {
+    await page.goto("/src/tests/fixtures/page_refresh.html")
+    await promoteRefreshFrame(page, { action, target })
+    await expect(page.locator("#refresh-after-navigation-content")).toHaveText("Frame has been navigated")
+
+    await page.evaluate(() => (document.getElementById("title").textContent = "Updated"))
+    await assertRefreshMorphs(page)
+    await expect(page.locator("#title")).toHaveText("Page to be refreshed")
+  })
+}
+
+test("preserves morph meta tag and morphs after frame-only promotion without tracked assets", async ({ page }) => {
+  await page.route(/\/(src\/tests\/fixtures\/page_refresh\.html|__turbo\/page-refresh\/promoted)$/, async (route) => {
+    if (route.request().headers()["turbo-frame"]) return route.continue()
+    const response = await route.fetch()
+    const body = (await response.text()).replaceAll(' data-turbo-track="reload"', "")
+    await route.fulfill({ response, body })
+  })
+
+  await page.goto("/src/tests/fixtures/page_refresh.html")
+  await promoteRefreshFrame(page)
+  await expect(page.locator('meta[name="turbo-refresh-method"]')).toHaveAttribute("content", "morph")
+
+  await assertRefreshMorphs(page)
+})
+
+test("morphs a POST redirect back to the promoted URL and preserves page state", async ({ page }) => {
+  await page.goto("/src/tests/fixtures/page_refresh.html")
+  await promoteRefreshFrame(page)
+
+  await page.evaluate(() => {
+    window.scrollTo(10, 10)
+    document.getElementById("preserve-me").textContent = "Preserve me, I have a family!"
+  })
+  await assertPageScroll(page, 10, 10)
+
+  await assertRefreshMorphs(page, () => page.evaluate(() => document.getElementById("form-submit")?.click()))
+  expect(await nextEventOnTarget(page, "refresh-morph", "turbo:before-frame-morph")).toBeTruthy()
+  await expect(page.locator("#preserve-me")).toHaveText("Preserve me, I have a family!")
+  await assertPageScroll(page, 10, 10)
+})
+
+test("replaces instead of morphing when returning to the original path after frame promotion", async ({ page }) => {
+  await page.goto("/src/tests/fixtures/page_refresh.html")
+  await promoteRefreshFrame(page)
+
+  const bodyChanged = await willChangeBody(page, async () => {
+    await readEventLogs(page)
+    await page.click("#refresh-link")
+    await nextEventNamed(page, "turbo:render", { renderMethod: "replace" })
+    await nextEventNamed(page, "turbo:load")
+  })
+  expect(bodyChanged).toEqual(true)
+  await expect(page).toHaveURL(withPathname("/src/tests/fixtures/page_refresh.html"))
+})
+
+async function assertRefreshMorphs(page, trigger = () => refreshWithStream(page)) {
+  const bodyChanged = await willChangeBody(page, async () => {
+    await readEventLogs(page)
+    await trigger()
+    await nextEventNamed(page, "turbo:render", { renderMethod: "morph" })
+    await nextEventNamed(page, "turbo:load")
+  })
+  expect(bodyChanged).toEqual(false)
+}
+
+async function promoteRefreshFrame(page, { action = "advance", target = "link", href = promotedPath } = {}) {
+  await page.evaluate(
+    ({ action, target, href }) => {
+      const frame = document.getElementById("refresh-after-navigation")
+      const link = document.getElementById("refresh-after-navigation-link")
+      link.setAttribute("href", href)
+      if (target === "frame") {
+        frame.setAttribute("data-turbo-action", action)
+      } else {
+        link.setAttribute("data-turbo-action", action)
+      }
+    },
+    { action, target, href }
+  )
+
+  await readEventLogs(page)
+  await page.click("#refresh-after-navigation-link")
+  await expect(page).toHaveURL(withPathname(href))
+  await nextEventNamed(page, "turbo:load")
+}
 
 async function assertPageScroll(page, top, left) {
   const [scrollTop, scrollLeft] = await page.evaluate(() => {
