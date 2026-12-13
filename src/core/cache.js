@@ -5,6 +5,12 @@ export class Cache {
     this.session = session
   }
 
+  /**
+   * Removes all entries from the Turbo Drive page cache. Call this when state
+   * has changed on the server that may affect cached pages.
+   *
+   * @returns {void}
+   */
   clear() {
     this.session.clearCache()
   }

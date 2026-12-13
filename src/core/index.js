@@ -37,18 +37,24 @@ export function registerAdapter(adapter) {
 /**
  * Performs an application visit to the given location.
  *
- * @param location Location to visit (a URL or path)
- * @param options Options to apply
- * @param options.action Type of history navigation to apply ("restore",
- * "replace" or "advance")
- * @param options.historyChanged Specifies whether the browser history has
+ * @param {string | URL} location Location to visit (a URL or path)
+ * @param {Object} [options] Options to apply
+ * @param {"advance" | "replace"} [options.action] The visit's action.
+ * `"advance"`, the default, pushes a new entry onto the browser's history
+ * stack. `"replace"` discards the topmost history entry and replaces it with
+ * the new location.
+ * @param {string} [options.frame] The `id` of a `<turbo-frame>` element to
+ * navigate to the location. If it cannot be found, performs a page-level
+ * application visit.
+ * @param {boolean} [options.historyChanged] Specifies whether the browser history has
  * already been changed for this visit or not
- * @param options.referrer Specifies the referrer of this visit such that
+ * @param {URL} [options.referrer] Specifies the referrer of this visit such that
  * navigations to the same page will not result in a new history entry.
- * @param options.snapshotHTML Cached snapshot to render
- * @param options.response Response of the specified location
- * @param options.scroll Scroll behavior to apply after rendering ("preserve"
- * or "reset"). Defaults to resetting the scroll position, unless the visit is
+ * @param {string} [options.snapshotHTML] Cached snapshot to render
+ * @param {{ statusCode: number, redirected: boolean, responseHTML?: string }} [options.response]
+ * Response of the specified location
+ * @param {"preserve" | "reset"} [options.scroll] Scroll behavior to apply
+ * after rendering. Defaults to resetting the scroll position, unless the visit is
  * a page refresh governed by the `turbo-refresh-scroll` meta tag.
  */
 export function visit(location, options) {
@@ -58,7 +64,10 @@ export function visit(location, options) {
 /**
  * Connects a stream source to the main session.
  *
- * @param source Stream source to connect
+ * A stream source dispatches `MessageEvent` messages that contain the stream
+ * action HTML in the event's `data` attribute.
+ *
+ * @param {EventTarget} source Stream source to connect
  */
 export function connectStreamSource(source) {
   session.connectStreamSource(source)
@@ -67,7 +76,7 @@ export function connectStreamSource(source) {
 /**
  * Disconnects a stream source from the main session.
  *
- * @param source Stream source to disconnect
+ * @param {EventTarget} source Stream source to disconnect
  */
 export function disconnectStreamSource(source) {
   session.disconnectStreamSource(source)
@@ -77,7 +86,10 @@ export function disconnectStreamSource(source) {
  * Renders a stream message to the main session by appending it to the
  * current document.
  *
- * @param message Message to render
+ * Use this to process stream actions from a source that does not produce
+ * `MessageEvent`s.
+ *
+ * @param {string} message Message to render
  */
 export function renderStreamMessage(message) {
   session.renderStreamMessage(message)

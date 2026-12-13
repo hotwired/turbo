@@ -117,10 +117,23 @@ export class Session {
     }
   }
 
+  /**
+   * Connects a stream source to the session.
+   *
+   * A stream source dispatches `MessageEvent` messages that contain the stream
+   * action HTML in the event's `data` attribute.
+   *
+   * @param {EventTarget} source Stream source to connect
+   */
   connectStreamSource(source) {
     this.streamObserver.connectStreamSource(source)
   }
 
+  /**
+   * Disconnects a stream source from the session.
+   *
+   * @param {EventTarget} source Stream source to disconnect
+   */
   disconnectStreamSource(source) {
     this.streamObserver.disconnectStreamSource(source)
   }
@@ -149,10 +162,23 @@ export class Session {
     return config.drive.progressBarDelay
   }
 
+  /**
+   * Sets whether Turbo Drive is enabled by default.
+   *
+   * Set to `false` to make Turbo Drive opt-in: `data-turbo="true"` then enables
+   * Drive on a per-element basis.
+   *
+   * @param {boolean} value
+   */
   set drive(value) {
     config.drive.enabled = value
   }
 
+  /**
+   * Gets whether Turbo Drive is enabled by default.
+   *
+   * @returns {boolean}
+   */
   get drive() {
     return config.drive.enabled
   }

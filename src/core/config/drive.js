@@ -1,5 +1,11 @@
 export const drive = {
   enabled: true,
+  /**
+   * The delay after which the progress bar will appear during navigation, in
+   * milliseconds. Has no effect when used with the iOS or Android adapters.
+   *
+   * @type {number}
+   */
   progressBarDelay: 500,
   prefetchDelay: 100,
   unvisitableExtensions: new Set(
