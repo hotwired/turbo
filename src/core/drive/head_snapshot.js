@@ -4,9 +4,8 @@ import { Snapshot } from "../snapshot"
 export class HeadSnapshot extends Snapshot {
   detailsByOuterHTML = this.children
     .filter((element) => !elementIsNoscript(element))
-    .map((element) => elementWithoutNonce(element))
     .reduce((result, element) => {
-      const { outerHTML } = element
+      const outerHTML = outerHTMLWithoutNonce(element)
       const details =
         outerHTML in result
           ? result[outerHTML]
@@ -101,10 +100,14 @@ function elementIsMetaElementWithName(element, name) {
   return tagName == "meta" && element.getAttribute("name") == name
 }
 
-function elementWithoutNonce(element) {
+// Compare elements as if their nonces were blank, without blanking the
+// elements themselves: a script's nonce decides whether it may run.
+function outerHTMLWithoutNonce(element) {
   if (element.hasAttribute("nonce")) {
-    element.setAttribute("nonce", "")
+    const clone = element.cloneNode(true)
+    clone.setAttribute("nonce", "")
+    return clone.outerHTML
+  } else {
+    return element.outerHTML
   }
-
-  return element
 }

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="csp-nonce" content="page-nonce">
+    <title>CSP injection source</title>
+    <script nonce="page-nonce" src="/dist/turbo.es2017-umd.js" data-turbo-track="reload"></script>
+  </head>
+  <body>
+    <h1>Source</h1>
+    <a id="destination" href="/__turbo/csp_injection/destination">Destination</a>
+    <turbo-frame id="frame">
+      <a id="frame-link" href="/__turbo/csp_injection/frame">Load frame</a>
+    </turbo-frame>
+    <form action="/__turbo/csp_injection/stream" method="post">
+      <button id="stream">Stream</button>
+    </form>
+    <div id="log"></div>
+  </body>
+</html>

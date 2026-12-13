@@ -3,15 +3,21 @@ export function activateScriptElement(element) {
     return element
   } else {
     const createdScriptElement = document.createElement("script")
-    const cspNonce = getCspNonce()
+    const nonce = scriptNonce(element)
     createdScriptElement.textContent = element.textContent
     createdScriptElement.async = false
     copyElementAttributes(createdScriptElement, element)
-    if (cspNonce && !createdScriptElement.nonce) {
-      createdScriptElement.nonce = cspNonce
+    if (nonce) {
+      createdScriptElement.setAttribute("nonce", nonce)
     }
     return createdScriptElement
   }
+}
+
+// A document served with a CSP header hides each element's nonce attribute
+// once it is connected, leaving the value only in the nonce property.
+function scriptNonce(element) {
+  return element.nonce || element.getAttribute("nonce")
 }
 
 function copyElementAttributes(destinationElement, sourceElement) {

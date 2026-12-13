@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="csp-nonce" content="page-nonce">
+    <title>CSP injection destination</title>
+    <script nonce="page-nonce" src="/dist/turbo.es2017-umd.js" data-turbo-track="reload"></script>
+    <script nonce="page-nonce">window.headTrustedRuns = (window.headTrustedRuns || 0) + 1</script>
+    <script nonce="attacker-guess">window.headInjectedRan = true</script>
+  </head>
+  <body>
+    <h1>Destination</h1>
+    <script nonce="page-nonce">window.bodyTrustedRuns = (window.bodyTrustedRuns || 0) + 1</script>
+    <script>window.bodyInjectedRan = true</script>
+    <script nonce="">window.bodyEmptyNonceRan = true</script>
+    <a id="source" href="/__turbo/csp_injection/source">Source</a>
+  </body>
+</html>
