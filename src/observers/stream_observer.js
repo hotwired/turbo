@@ -51,19 +51,18 @@ export class StreamObserver {
 
   receiveMessageEvent = (event) => {
     if (this.#started && typeof event.data == "string") {
-      this.receiveMessageHTML(event.data)
+      const message = StreamMessage.wrap(event.data)
+      if (message.fragment.querySelector("turbo-stream")) {
+        this.delegate.receivedMessageFromStream(message)
+      }
     }
   }
 
   async receiveMessageResponse(response) {
     const html = await response.responseHTML
     if (html) {
-      this.receiveMessageHTML(html)
+      this.delegate.receivedMessageFromStream(StreamMessage.wrap(html))
     }
-  }
-
-  receiveMessageHTML(html) {
-    this.delegate.receivedMessageFromStream(StreamMessage.wrap(html))
   }
 }
 

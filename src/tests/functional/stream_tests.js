@@ -99,6 +99,22 @@ test("overriding with custom StreamActions", async ({ page }) => {
   await expect(page.locator("#messages"), "evaluates custom StreamAction").toHaveText("Rendered with Custom Action")
 })
 
+test("a shared stream source ignores plain text and renders stream messages", async ({ page }) => {
+  await page.evaluate(() => {
+    const source = new EventTarget()
+    window.Turbo.connectStreamSource(source)
+
+    source.dispatchEvent(new MessageEvent("message", { data: "heartbeat" }))
+    const data = '<turbo-stream action="update" target="messages"><template>Updated</template></turbo-stream>'
+    source.dispatchEvent(new MessageEvent("message", { data }))
+
+    window.Turbo.disconnectStreamSource(source)
+  })
+
+  await expect(page.locator("#messages")).toHaveText("Updated")
+  await expect(page.locator("html")).not.toContainText("heartbeat")
+})
+
 test("receiving a stream message over SSE", async ({ page }) => {
   await page.evaluate(() => {
     document.body.insertAdjacentHTML(
