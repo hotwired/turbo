@@ -43,6 +43,9 @@ export const FetchEnctype = {
   plain: "text/plain"
 }
 
+/**
+ * Referenced by the events Turbo dispatches while making HTTP requests.
+ */
 export class FetchRequest {
   abortController = new AbortController()
   #resolveRequestPromise = (_value) => {}
@@ -52,8 +55,23 @@ export class FetchRequest {
     const [url, body] = buildResourceAndBody(expandURL(location), method, requestBody, enctype)
 
     this.delegate = delegate
+    /**
+     * The request's URL.
+     *
+     * @type {URL}
+     */
     this.url = url
+    /**
+     * The element responsible for initiating the request.
+     *
+     * @type {HTMLFormElement | HTMLAnchorElement | import("../elements/frame_element").FrameElement | null}
+     */
     this.target = target
+    /**
+     * The request's configuration options.
+     *
+     * @type {RequestInit}
+     */
     this.fetchOptions = {
       credentials: "same-origin",
       redirect: "follow",
@@ -63,13 +81,29 @@ export class FetchRequest {
       signal: this.abortSignal,
       referrer: this.delegate.referrer?.href
     }
+    /**
+     * The `HTMLFormElement.enctype` value.
+     *
+     * @type {"application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain"}
+     */
     this.enctype = enctype
   }
 
+  /**
+   * Gets the HTTP verb. Turbo sets it in uppercase (for example `"GET"`).
+   *
+   * @returns {string}
+   */
   get method() {
     return this.fetchOptions.method
   }
 
+  /**
+   * Sets the HTTP verb. Falls back to `"GET"` if the value is not one of
+   * `"get"`, `"post"`, `"put"`, `"patch"` or `"delete"`.
+   *
+   * @param {string} value
+   */
   set method(value) {
     const fetchBody = this.isSafe ? this.url.searchParams : this.fetchOptions.body || new FormData()
     const fetchMethod = fetchMethodFromString(value) || FetchMethod.get
@@ -83,14 +117,31 @@ export class FetchRequest {
     this.fetchOptions.method = fetchMethod.toUpperCase()
   }
 
+  /**
+   * Gets the request's HTTP headers.
+   *
+   * @returns {Headers | Object<string, string>}
+   */
   get headers() {
     return this.fetchOptions.headers
   }
 
+  /**
+   * Sets the request's HTTP headers.
+   *
+   * @param {Headers | Object<string, string>} value
+   */
   set headers(value) {
     this.fetchOptions.headers = value
   }
 
+  /**
+   * Gets the request's body: a `URLSearchParams` instance for `"GET"` requests
+   * and URL-encoded forms, `FormData` otherwise. A `turbo:before-fetch-request`
+   * listener can replace it with any other body `fetch` accepts.
+   *
+   * @returns {BodyInit | null}
+   */
   get body() {
     if (this.isSafe) {
       return this.url.searchParams
@@ -99,6 +150,12 @@ export class FetchRequest {
     }
   }
 
+  /**
+   * Sets the body of a request other than `"GET"`. For `"GET"` requests, change
+   * `params` instead.
+   *
+   * @param {BodyInit | null} value
+   */
   set body(value) {
     this.fetchOptions.body = value
   }
@@ -107,6 +164,11 @@ export class FetchRequest {
     return this.url
   }
 
+  /**
+   * The `URLSearchParams` instance for `"GET"` requests.
+   *
+   * @returns {URLSearchParams}
+   */
   get params() {
     return this.url.searchParams
   }

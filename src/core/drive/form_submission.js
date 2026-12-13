@@ -20,6 +20,9 @@ export const FormEnctype = {
   plain: "text/plain"
 }
 
+/**
+ * Referenced by the events Turbo dispatches while submitting forms.
+ */
 export class FormSubmission {
   state = FormSubmissionState.initialized
 
@@ -34,40 +37,97 @@ export class FormSubmission {
     const enctype = getEnctype(formElement, submitter)
 
     this.delegate = delegate
+    /**
+     * The `<form>` element that is submitting.
+     *
+     * @type {HTMLFormElement}
+     */
     this.formElement = formElement
+    /**
+     * The element responsible for submitting the `<form>` element.
+     *
+     * @type {HTMLButtonElement | HTMLInputElement | undefined}
+     */
     this.submitter = submitter
+    /**
+     * The underlying `FetchRequest` instance.
+     *
+     * @type {FetchRequest}
+     */
     this.fetchRequest = new FetchRequest(this, method, action, body, formElement, enctype)
     this.mustRedirect = mustRedirect
   }
 
+  /**
+   * Gets the HTTP verb. Turbo sets it in uppercase (for example `"GET"`).
+   *
+   * @returns {string}
+   */
   get method() {
     return this.fetchRequest.method
   }
 
+  /**
+   * Sets the HTTP verb. Falls back to `"GET"` if the value is not one of
+   * `"get"`, `"post"`, `"put"`, `"patch"` or `"delete"`.
+   *
+   * @param {string} value
+   */
   set method(value) {
     this.fetchRequest.method = value
   }
 
+  /**
+   * Gets where the `<form>` element is submitting to.
+   *
+   * @returns {string}
+   */
   get action() {
     return this.fetchRequest.url.toString()
   }
 
+  /**
+   * Sets where the `<form>` element is submitting to.
+   *
+   * @param {string} value
+   */
   set action(value) {
     this.fetchRequest.url = expandURL(value)
   }
 
+  /**
+   * The underlying `Request` payload, or the URL's query parameters for `"GET"`
+   * submissions.
+   *
+   * @returns {BodyInit | null}
+   */
   get body() {
     return this.fetchRequest.body
   }
 
+  /**
+   * The `HTMLFormElement.enctype`.
+   *
+   * @returns {"application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain"}
+   */
   get enctype() {
     return this.fetchRequest.enctype
   }
 
+  /**
+   * `true` if the `method` is `"GET"` (in any case), `false` otherwise.
+   *
+   * @returns {boolean}
+   */
   get isSafe() {
     return this.fetchRequest.isSafe
   }
 
+  /**
+   * The `action` string transformed into a `URL` instance.
+   *
+   * @returns {URL}
+   */
   get location() {
     return this.fetchRequest.url
   }
