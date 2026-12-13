@@ -22,6 +22,12 @@ export const FrameLoadingStyle = {
 export class FrameElement extends HTMLElement {
   static delegateConstructor = undefined
 
+  /**
+   * A Promise for the frame's current `src` navigation. Resolves once that
+   * navigation has completed, and may stay pending if it is canceled.
+   *
+   * @type {Promise<void>}
+   */
   loaded = Promise.resolve()
 
   static get observedAttributes() {
@@ -41,6 +47,11 @@ export class FrameElement extends HTMLElement {
     this.delegate.disconnect()
   }
 
+  /**
+   * Reloads the frame element from its `src`.
+   *
+   * @returns {Promise<void>}
+   */
   reload() {
     return this.delegate.sourceURLReloaded()
   }
@@ -56,14 +67,22 @@ export class FrameElement extends HTMLElement {
   }
 
   /**
-   * Gets the URL to lazily load source HTML from
+   * Gets the pathname or URL to be loaded.
+   *
+   * @returns {string | null}
    */
   get src() {
     return this.getAttribute("src")
   }
 
   /**
-   * Sets the URL to lazily load source HTML from
+   * Sets the pathname or URL to be loaded.
+   *
+   * Setting it will immediately navigate the element, unless `loading` is
+   * `"lazy"`, which defers navigation until the element is visible in the
+   * viewport.
+   *
+   * @param {string | null} value
    */
   set src(value) {
     if (value) {
@@ -96,14 +115,20 @@ export class FrameElement extends HTMLElement {
   }
 
   /**
-   * Determines if the element is loading
+   * Gets the style (either `"eager"` or `"lazy"`) that the frame will use to
+   * load its content.
+   *
+   * @returns {"eager" | "lazy"}
    */
   get loading() {
     return frameLoadingStyleFromString(this.getAttribute("loading") || "")
   }
 
   /**
-   * Sets the value of if the element is loading
+   * Sets the style (either `"eager"` or `"lazy"`) that the frame will use to
+   * load its content.
+   *
+   * @param {"eager" | "lazy"} value
    */
   set loading(value) {
     if (value) {
@@ -117,6 +142,8 @@ export class FrameElement extends HTMLElement {
    * Gets the disabled state of the frame.
    *
    * If disabled, no requests will be intercepted by the frame.
+   *
+   * @returns {boolean}
    */
   get disabled() {
     return this.hasAttribute("disabled")
@@ -126,6 +153,8 @@ export class FrameElement extends HTMLElement {
    * Sets the disabled state of the frame.
    *
    * If disabled, no requests will be intercepted by the frame.
+   *
+   * @param {boolean} value
    */
   set disabled(value) {
     if (value) {
@@ -136,18 +165,18 @@ export class FrameElement extends HTMLElement {
   }
 
   /**
-   * Gets the autoscroll state of the frame.
+   * Gets whether or not to scroll the element into view once loaded.
    *
-   * If true, the frame will be scrolled into view automatically on update.
+   * @returns {boolean}
    */
   get autoscroll() {
     return this.hasAttribute("autoscroll")
   }
 
   /**
-   * Sets the autoscroll state of the frame.
+   * Sets whether or not to scroll the element into view once loaded.
    *
-   * If true, the frame will be scrolled into view automatically on update.
+   * @param {boolean} value
    */
   set autoscroll(value) {
     if (value) {
@@ -158,7 +187,11 @@ export class FrameElement extends HTMLElement {
   }
 
   /**
-   * Determines if the element has finished loading
+   * `false` while the frame is loading, `true` otherwise.
+   *
+   * Stays `false` after a form has been submitted within the frame.
+   *
+   * @returns {boolean}
    */
   get complete() {
     return !this.delegate.isLoading
@@ -168,15 +201,17 @@ export class FrameElement extends HTMLElement {
    * Gets the active state of the frame.
    *
    * If inactive, source changes will not be observed.
+   *
+   * @returns {boolean}
    */
   get isActive() {
     return this.ownerDocument === document && !this.isPreview
   }
 
   /**
-   * Sets the active state of the frame.
+   * `true` when the `document` that contains the element is a preview.
    *
-   * If inactive, source changes will not be observed.
+   * @returns {boolean}
    */
   get isPreview() {
     return this.ownerDocument?.documentElement?.hasAttribute("data-turbo-preview")
