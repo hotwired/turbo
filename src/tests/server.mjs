@@ -291,6 +291,11 @@ router.get("/frame-navigation/empty-head-fragment", (_request, response) => {
   response.type("html").send('<turbo-frame id="empty-head"><h2>Frame updated</h2></turbo-frame>')
 })
 
+router.get("/page-refresh/promoted", (request, response) => {
+  const fixture = request.get("Turbo-Frame") ? "frame_refresh_after_navigation.html" : "page_refresh.html"
+  response.sendFile(path.join(__dirname, "fixtures", fixture))
+})
+
 router.get(["/file.unknown_svg", "/file.SVG"], (request, response) => {
   response.set({
     "Content-Type": "image/svg+xml"
