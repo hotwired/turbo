@@ -356,6 +356,7 @@ export class FrameController {
     if (response.redirected && notifyFrameRendered) {
       return notifyAfterFrameRender(rendering, fetchRequest, notifyFrameRendered)
     }
+    return rendering
   }
 
   formSubmissionSucceededWithStreamResponse(_formSubmission, _fetchResponse) {
@@ -365,8 +366,9 @@ export class FrameController {
   formSubmissionFailedWithResponse(formSubmission, fetchResponse) {
     this.#pendingMorphRefresh = false
     this.#resolveLazyLoadPromise = null
-    this.element.delegate.loadResponse(fetchResponse, formSubmission.fetchRequest.url)
+    const rendering = this.element.delegate.loadResponse(fetchResponse, formSubmission.fetchRequest.url)
     session.clearCache()
+    return rendering
   }
 
   formSubmissionErrored(formSubmission, error) {

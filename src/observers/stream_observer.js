@@ -56,7 +56,13 @@ export class StreamObserver {
   }
 
   async receiveMessageResponse(response) {
-    const html = await response.responseHTML
+    let html
+    try {
+      html = await response.responseHTML
+    } catch (error) {
+      if (error?.name === "AbortError") return
+      throw error
+    }
     if (html) {
       this.receiveMessageHTML(html)
     }

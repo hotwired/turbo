@@ -23,6 +23,18 @@ test.beforeEach(async ({ page }) => {
   await readEventLogs(page)
 })
 
+test("superseding a visit while reading the response body does not raise an unhandled rejection", async ({ page }) => {
+  const errors = []
+  page.on("pageerror", (error) => errors.push(error))
+
+  await page.evaluate(() => window.Turbo.visit("/__turbo/delayed_response_body"))
+  await nextEventNamed(page, "turbo:before-fetch-response")
+  await visitLocation(page, "/src/tests/fixtures/one.html")
+
+  await expect(page).toHaveURL(withPathname("/src/tests/fixtures/one.html"))
+  expect(errors).toEqual([])
+})
+
 test("programmatically visiting a same-origin location", async ({ page }) => {
   const urlBeforeVisit = page.url()
   await visitLocation(page, "/src/tests/fixtures/one.html")

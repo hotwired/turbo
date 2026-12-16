@@ -355,6 +355,28 @@ test("canceling a frame request before its response arrives does not raise an un
   expect(errors).toEqual([])
 })
 
+for (const query of ["status=200", "status=422", "stream=true"]) {
+  test(`canceling a frame form response body (${query}) does not raise an unhandled rejection`, async ({ page }) => {
+    const errors = []
+    page.on("pageerror", (error) => errors.push(error))
+
+    await page.locator("#form-post-frame-action-advance").evaluate((form, query) => {
+      const controller = new AbortController()
+      form.action = `/__turbo/delayed_response_body?${query}`
+      form.addEventListener("turbo:before-fetch-request", (event) => {
+        event.detail.fetchOptions.signal = controller.signal
+      }, { once: true })
+      form.addEventListener("turbo:submit-end", () => controller.abort(), { once: true })
+      form.requestSubmit()
+    }, query)
+    await nextEventNamed(page, "turbo:before-fetch-response")
+    await nextEventNamed(page, "turbo:submit-end")
+    await nextBeat()
+
+    expect(errors).toEqual([])
+  })
+}
+
 for (const status of [200, 422]) {
   test(`canceling a frame's ${status} response body does not raise an unhandled rejection`, async ({ page }) => {
     const errors = []

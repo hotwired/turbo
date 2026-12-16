@@ -173,12 +173,12 @@ router.get("/interrupted_response", (request, response) => {
   setTimeout(() => response.destroy(), 100)
 })
 
-router.get("/delayed_response_body", (request, response) => {
+router.all("/delayed_response_body", (request, response) => {
   const { status, disconnect } = request.query
   const fixture = fs.readFileSync(path.join(__dirname, "fixtures/frames/frame.html"), "utf8")
   const [head, body] = fixture.split("<body>")
 
-  response.type("html").status(parseInt(status || "200", 10))
+  response.type(request.query.stream ? "text/vnd.turbo-stream.html" : "html").status(parseInt(status || "200", 10))
   response.write(`${head}<body>`)
 
   const timeout = setTimeout(() => {

@@ -155,8 +155,7 @@ export class FormSubmission {
 
   requestSucceededWithResponse(request, response) {
     if (response.clientError || response.serverError) {
-      this.delegate.formSubmissionFailedWithResponse(this, response)
-      return
+      return this.delegate.formSubmissionFailedWithResponse(this, response)
     }
 
     prefetchCache.clear()
@@ -170,14 +169,14 @@ export class FormSubmission {
         this.#redirectedResponse = response
       } else {
         this.result = { success: true, fetchResponse: response }
-        this.delegate.formSubmissionSucceededWithResponse(this, response)
+        return this.delegate.formSubmissionSucceededWithResponse(this, response)
       }
     }
   }
 
   requestFailedWithResponse(request, response) {
     this.result = { success: false, fetchResponse: response }
-    this.delegate.formSubmissionFailedWithResponse(this, response)
+    return this.delegate.formSubmissionFailedWithResponse(this, response)
   }
 
   requestErrored(request, error) {
