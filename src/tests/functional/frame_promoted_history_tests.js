@@ -147,6 +147,55 @@ test("a reentrant frame navigation keeps its own promotion after the previous fr
   await expectOriginalPage(page, sourcePath, "Frames: #frame")
 })
 
+test("a frame navigation that starts at frame-load caches the promoted page with its title", async ({ page }) => {
+  const secondPath = "/src/tests/fixtures/frames/self.html"
+  await page.evaluate((path) => {
+    document.getElementById("frame").addEventListener("turbo:frame-load", () => {
+      document.getElementById("link-outside-frame-action-advance").href = path
+      document.getElementById("link-outside-frame-action-advance").click()
+    }, { once: true })
+  }, secondPath)
+
+  await page.click("#link-outside-frame-action-advance")
+  await waitForFrameLoad(page, 2)
+  await waitForPageLoad(page, secondPath)
+  await expect(page).toHaveTitle("Frames: Self")
+
+  await page.goBack()
+  await expectOriginalPage(page, framePath, "Frame: Loaded")
+  await expect(page).toHaveTitle("Frames: Frame")
+  await page.goBack()
+  await expectOriginalPage(page, sourcePath, "Frames: #frame")
+  await expect(page).toHaveTitle("Frame")
+})
+
+test("a Drive visit that starts at frame-load caches the promoted page with its title", async ({ page }) => {
+  await page.evaluate((path) => {
+    document.getElementById("frame").addEventListener("turbo:frame-load", () => window.Turbo.visit(path), { once: true })
+  }, nextPath)
+
+  await page.click("#link-outside-frame-action-advance")
+  await waitForPageLoad(page, nextPath)
+  await expect(page.locator("h1")).toHaveText("One")
+
+  await page.goBack()
+  await expectOriginalPage(page, framePath, "Frame: Loaded")
+  await expect(page).toHaveTitle("Frames: Frame")
+})
+
+test("a promoted frame renders the response title with the frame contents", async ({ page }) => {
+  await page.evaluate(() => {
+    document.getElementById("frame").addEventListener("turbo:frame-render", () => {
+      window.titleAtFrameRender = document.title
+    }, { once: true })
+  })
+
+  await page.click("#link-outside-frame-action-advance")
+  await waitForFrameLoad(page)
+
+  expect(await page.evaluate(() => window.titleAtFrameRender)).toEqual("Frames: Frame")
+})
+
 test("a promoted frame waiting for an earlier render cannot change a completed Drive visit", async ({ page }) => {
   const previousPath = `${framePath}?render=previous`
   await pauseNextFrameRender(page)
