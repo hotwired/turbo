@@ -47,7 +47,6 @@ export class FrameController {
     this.appearanceObserver = new AppearanceObserver(this, this.element)
     this.formLinkClickObserver = new FormLinkClickObserver(this, this.element)
     this.linkInterceptor = new LinkInterceptor(this, this.element)
-    this.restorationIdentifier = uuid()
     this.formSubmitObserver = new FormSubmitObserver(this, this.element)
   }
 
@@ -613,7 +612,7 @@ export class FrameController {
         liveSnapshot,
         snapshot: liveSnapshot.clone(),
         originLocation: expandURL(pageVisit?.historyChanged ? session.view.lastRenderedLocation : session.location),
-        restorationIdentifier: this.restorationIdentifier,
+        restorationIdentifier: uuid(),
         shouldCacheSnapshot: pageVisit?.shouldCacheSnapshot !== false
       }
     }
