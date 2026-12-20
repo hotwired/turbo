@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Turbo</title>
+    <script src="/dist/turbo.es2017-umd.js" data-turbo-track="reload"></script>
+    <script src="/src/tests/fixtures/test.js"></script>
+    <script src="/src/tests/fixtures/permanent_state.js"></script>
+  </head>
+  <body>
+    <h1>Permanent state destination</h1>
+
+    <section>
+      <div id="permanent-popover" popover="manual" data-turbo-permanent>Popover</div>
+      <logging-element id="permanent-element" data-turbo-permanent></logging-element>
+      <div id="permanent-shadow-host" data-turbo-permanent></div>
+      <movable-logging-element id="permanent-movable-element" data-turbo-permanent></movable-logging-element>
+      <iframe id="permanent-iframe" src="/src/tests/fixtures/one.html" data-turbo-permanent></iframe>
+    </section>
+
+    <turbo-frame id="navigable-frame">
+      <p id="frame-destination">Frame destination</p>
+      <iframe id="permanent-iframe-in-frame" src="/src/tests/fixtures/one.html" data-turbo-permanent></iframe>
+    </turbo-frame>
+  </body>
+</html>

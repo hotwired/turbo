@@ -1,0 +1,143 @@
+import { expect, test } from "@playwright/test"
+import { nextBeat, nextEventNamed, readEventLogs } from "../helpers/page"
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/src/tests/fixtures/permanent_state.html")
+  await readEventLogs(page)
+})
+
+test("keeps an iframe in a permanent element loaded", async ({ page }) => {
+  test.skip(!(await canMoveElements(page)), "This browser cannot move elements while keeping their state")
+
+  await markIframe(page, "#permanent-iframe")
+  await visitDestination(page)
+
+  expect(await iframeMark(page, "#permanent-iframe"), "keeps the iframe's document").toEqual("kept")
+})
+
+test("keeps a custom element that can move connected", async ({ page }) => {
+  test.skip(!(await canMoveElements(page)), "This browser cannot move elements while keeping their state")
+
+  await visitDestination(page)
+
+  expect(await readLog(page, "permanent-movable-element")).not.toContain("permanent-movable-element: disconnected")
+  expect(await readLog(page, "permanent-movable-element")).toContain("permanent-movable-element: moved")
+})
+
+test("disconnects and connects a custom element that cannot move once", async ({ page }) => {
+  await visitDestination(page)
+
+  expect(await readLog(page, "permanent-element")).toEqual([
+    "permanent-element: disconnected",
+    "permanent-element: connected"
+  ])
+})
+
+test("disconnects and connects a custom element in a shadow root once", async ({ page }) => {
+  await visitDestination(page)
+
+  expect(await readLog(page, "shadow-logging-element")).toEqual([
+    "shadow-logging-element: disconnected",
+    "shadow-logging-element: connected"
+  ])
+})
+
+test("adds a permanent element to the new page once", async ({ page }) => {
+  await page.evaluate(() => {
+    const element = document.getElementById("permanent-movable-element")
+    window.permanentElementAdditions = 0
+    new MutationObserver((records) => {
+      for (const { addedNodes } of records) {
+        if ([...addedNodes].includes(element)) window.permanentElementAdditions++
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true })
+  })
+
+  await visitDestination(page)
+
+  expect(await page.evaluate(() => window.permanentElementAdditions)).toEqual(1)
+})
+
+test("keeps a popover in a permanent element open", async ({ page }) => {
+  test.skip(!(await canMoveElements(page)), "This browser cannot move elements while keeping their state")
+
+  await page.locator("#permanent-popover").evaluate((popover) => popover.showPopover())
+  await visitDestination(page)
+
+  await expect(page.locator("#permanent-popover")).toBeVisible()
+})
+
+test("keeps an iframe in a permanent element loaded when a frame navigates", async ({ page }) => {
+  test.skip(!(await canMoveElements(page)), "This browser cannot move elements while keeping their state")
+
+  await markIframe(page, "#permanent-iframe-in-frame")
+  await page.click("#frame-link")
+  await expect(page.locator("#frame-destination")).toBeVisible()
+  await nextBeat()
+
+  expect(await iframeMark(page, "#permanent-iframe-in-frame"), "keeps the iframe's document").toEqual("kept")
+})
+
+test("moves permanent elements to the new page without moveBefore", async ({ page }) => {
+  await page.evaluate(() => {
+    delete Element.prototype.moveBefore
+    delete DocumentFragment.prototype.moveBefore
+    delete Document.prototype.moveBefore
+    document.getElementById("permanent-movable-element").mark = "kept"
+  })
+
+  await visitDestination(page)
+
+  expect(await page.evaluate(() => document.getElementById("permanent-movable-element").mark)).toEqual("kept")
+  expect(await readLog(page, "permanent-movable-element")).toEqual([
+    "permanent-movable-element: disconnected",
+    "permanent-movable-element: connected"
+  ])
+})
+
+test("keeps permanent elements in the page when rendering fails", async ({ page }) => {
+  await page.evaluate(() => {
+    addEventListener("turbo:before-render", (event) => {
+      event.detail.render = () => {
+        throw new Error("Rendering failed")
+      }
+    }, { once: true })
+  })
+
+  await page.click("#destination-link")
+  await nextEventNamed(page, "turbo:before-render")
+  await nextBeat()
+
+  await expect(page.locator("h1")).toHaveText("Permanent state")
+  await expect(page.locator("body > #permanent-iframe")).toBeVisible()
+})
+
+async function canMoveElements(page) {
+  return page.evaluate(() => typeof Element.prototype.moveBefore == "function")
+}
+
+async function visitDestination(page) {
+  await page.evaluate(() => (window.permanentStateLog.length = 0))
+  await readEventLogs(page)
+  await page.click("#destination-link")
+  await expect(page.locator("h1")).toHaveText("Permanent state destination")
+  await nextEventNamed(page, "turbo:load")
+}
+
+async function readLog(page, id) {
+  const log = await page.evaluate(() => window.permanentStateLog)
+  return log.filter((entry) => entry.startsWith(`${id}:`))
+}
+
+async function markIframe(page, selector) {
+  await page.locator(selector).evaluate(async (iframe) => {
+    if (iframe.contentDocument?.readyState != "complete" || iframe.contentWindow.location.href == "about:blank") {
+      await new Promise((resolve) => iframe.addEventListener("load", resolve, { once: true }))
+    }
+    iframe.contentWindow.mark = "kept"
+  })
+}
+
+function iframeMark(page, selector) {
+  return page.locator(selector).evaluate((iframe) => iframe.contentWindow.mark ?? null)
+}
