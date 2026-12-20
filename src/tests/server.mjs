@@ -243,6 +243,10 @@ router.post("/notfound", (request, response) => {
   response.type("html").status(404).send("<html><body><h1>Not found</h1></body></html>")
 })
 
+router.get("/not_found_with_permanent_element", (_request, response) => {
+  response.status(404).sendFile(path.join(__dirname, "fixtures/404_permanent_element.html"))
+})
+
 router.get("/stream-response", (request, response) => {
   const params = { ...request.body, ...request.query }
   const { content, target, targets } = params

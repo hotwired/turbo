@@ -683,6 +683,30 @@ test("error pages", async ({ page }) => {
   await expect(page.locator("body")).toHaveText("\nCannot GET /nonexistent\n\n\n")
 })
 
+test("preserves permanent elements when rendering an error page", async ({ page }) => {
+  await page.evaluate(() => (document.getElementById("permanent").mark = "kept"))
+
+  await page.evaluate(() => window.Turbo.visit("/__turbo/not_found_with_permanent_element"))
+  await expect(page.locator("h1")).toHaveText("Not Found")
+
+  expect(await page.evaluate(() => document.getElementById("permanent").mark), "carries the element over").toEqual("kept")
+  await expect(page.locator("#permanent")).toHaveText("Rendering")
+})
+
+test("does not run the scripts in permanent elements again when rendering an error page", async ({ page }) => {
+  await page.evaluate(() => {
+    window.permanentScriptRuns = 0
+    const script = document.createElement("script")
+    script.textContent = "window.permanentScriptRuns++"
+    document.getElementById("permanent").append(script)
+  })
+
+  await page.evaluate(() => window.Turbo.visit("/__turbo/not_found_with_permanent_element"))
+  await expect(page.locator("h1")).toHaveText("Not Found")
+
+  expect(await page.evaluate(() => window.permanentScriptRuns), "runs the script once").toEqual(1)
+})
+
 test("rendering a redirect response replaces the body once and only once", async ({ page }) => {
   await page.click("#redirect-link")
   await nextBodyMutation(page)
