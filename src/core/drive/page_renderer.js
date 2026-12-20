@@ -342,6 +342,14 @@ export class PageRenderer extends Renderer {
             return ["type", "sizes", "media"].every((name) => {
               return (element.getAttribute(name) || "") === (otherElement.getAttribute(name) || "")
             })
+          } else if (
+            relations.includes("alternate") && otherRelations.includes("alternate") &&
+            element.hasAttribute("hreflang") && otherElement.hasAttribute("hreflang")
+          ) {
+            // The language versions of a page form one group: a response that names any replaces them all.
+            return ["type", "media"].every((name) => {
+              return (element.getAttribute(name) || "") === (otherElement.getAttribute(name) || "")
+            })
           }
         }
       }
