@@ -4,6 +4,10 @@ import { expandURL } from "../url"
 import { HeadSnapshot } from "./head_snapshot"
 
 export class PageSnapshot extends Snapshot {
+  // A shallow copy of <html> from when the snapshot was taken. Rendering the next page changes
+  // the live element before the snapshot is cloned into the cache.
+  #documentElementCopy
+
   static fromHTMLString(html = "") {
     return this.fromDocument(parseHTMLDocument(html))
   }
@@ -20,6 +24,7 @@ export class PageSnapshot extends Snapshot {
     super(body)
     this.documentElement = documentElement
     this.headSnapshot = headSnapshot
+    this.#documentElementCopy = documentElement.cloneNode(false)
   }
 
   clone() {
@@ -38,15 +43,15 @@ export class PageSnapshot extends Snapshot {
       clonedPasswordInput.value = ""
     }
 
-    return new PageSnapshot(this.documentElement, clonedElement, this.headSnapshot)
+    return new PageSnapshot(this.#documentElementCopy, clonedElement, this.headSnapshot)
   }
 
   get lang() {
-    return this.documentElement.getAttribute("lang")
+    return this.#documentElementCopy.getAttribute("lang")
   }
 
   get dir() {
-    return this.documentElement.getAttribute("dir")
+    return this.#documentElementCopy.getAttribute("dir")
   }
 
   get headElement() {
