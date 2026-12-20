@@ -18,6 +18,10 @@
       <template shadowrootmode="open"><logging-element id="shadow-logging-element"></logging-element></template>
     </div>
     <div id="permanent-popover" popover="manual" data-turbo-permanent>Popover</div>
+    <div id="permanent-stream-source" data-turbo-permanent>
+      <turbo-stream-source src="/__turbo/messages"></turbo-stream-source>
+    </div>
+    <turbo-frame id="frame" src="/__turbo/delayed_response_body" data-turbo-permanent></turbo-frame>
 
     <turbo-frame id="navigable-frame">
       <a id="frame-link" href="/src/tests/fixtures/permanent_state_destination.html">Navigate the frame</a>

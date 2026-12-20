@@ -11,6 +11,10 @@
     <h1>Permanent state destination</h1>
 
     <section>
+      <turbo-frame id="frame" src="/__turbo/delayed_response_body" data-turbo-permanent></turbo-frame>
+      <div id="permanent-stream-source" data-turbo-permanent>
+        <turbo-stream-source src="/__turbo/messages"></turbo-stream-source>
+      </div>
       <div id="permanent-popover" popover="manual" data-turbo-permanent>Popover</div>
       <logging-element id="permanent-element" data-turbo-permanent></logging-element>
       <div id="permanent-shadow-host" data-turbo-permanent></div>

@@ -67,6 +67,36 @@ test("keeps a popover in a permanent element open", async ({ page }) => {
   await expect(page.locator("#permanent-popover")).toBeVisible()
 })
 
+test("keeps a <turbo-stream-source> in a permanent element connected", async ({ page }) => {
+  test.skip(!(await canMoveElements(page)), "This browser cannot move elements while keeping their state")
+
+  await page.evaluate(() => (window.eventSourceLog.length = 0))
+  await visitDestination(page)
+
+  expect(await page.evaluate(() => window.eventSourceLog)).toEqual([])
+})
+
+test("keeps loading a permanent frame without requesting it again", async ({ page }) => {
+  test.skip(!(await canMoveElements(page)), "This browser cannot move elements while keeping their state")
+
+  const frameRequests = []
+  let respondToFrame
+  const frameResponse = new Promise((resolve) => (respondToFrame = resolve))
+  await page.route("**/__turbo/delayed_response_body", async (route) => {
+    frameRequests.push(route.request().url())
+    await frameResponse
+    await route.continue().catch(() => {})
+  })
+  await page.goto("/src/tests/fixtures/permanent_state.html")
+  await expect.poll(() => frameRequests.length, "the frame starts loading").toEqual(1)
+
+  await visitDestination(page)
+  respondToFrame()
+  await expect(page.locator("#frame h2")).toHaveText("Frame: Loaded")
+
+  expect(frameRequests, "requests the loading frame once").toHaveLength(1)
+})
+
 test("keeps an iframe in a permanent element loaded when a frame navigates", async ({ page }) => {
   test.skip(!(await canMoveElements(page)), "This browser cannot move elements while keeping their state")
 

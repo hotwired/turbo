@@ -17,6 +17,10 @@ export class StreamSourceElement extends HTMLElement {
     }
   }
 
+  // Moving the element within the document (with Element.moveBefore()) keeps
+  // its connection open.
+  connectedMoveCallback() {}
+
   get src() {
     return this.getAttribute("src") || ""
   }

@@ -1,4 +1,5 @@
 window.permanentStateLog = []
+window.eventSourceLog = []
 
 class LoggingElement extends HTMLElement {
   connectedCallback() {
@@ -20,3 +21,15 @@ customElements.define(
     }
   }
 )
+
+window.EventSource = class extends window.EventSource {
+  constructor(...args) {
+    super(...args)
+    window.eventSourceLog.push("open")
+  }
+
+  close() {
+    window.eventSourceLog.push("close")
+    super.close()
+  }
+}
