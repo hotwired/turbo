@@ -131,6 +131,24 @@ test("a promoted frame applies explicitly empty language and direction", async (
   await expect(page.locator("html")).toHaveAttribute("dir", "")
 })
 
+test("a promoted frame restores the language and direction of each page when navigating back and forward", async ({ page }) => {
+  await promoteFrame(page, "#to-full-head")
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr")
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
+
+  await page.goBack()
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("#promoted h2")).toHaveText("Frame: Not Loaded")
+  await expect(page.locator("html")).toHaveAttribute("lang", "en")
+  await expect(page.locator("html")).toHaveAttribute("dir", "ltr")
+
+  await page.goForward()
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("#promoted h2")).toHaveText("Frame: Full head")
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr")
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
+})
+
 test("a promoted frame replaces supplied base and link groups without removing other icons", async ({ page }) => {
   await promoteFrame(page, "#to-partial-head")
 

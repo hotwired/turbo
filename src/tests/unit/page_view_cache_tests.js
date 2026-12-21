@@ -61,6 +61,22 @@ test("normal caching notifies before returning and clones after the application 
   assert.deepEqual(events, ["before-cache", "returned", "cleanup", "clone"])
 })
 
+test("normal caching keeps the language and direction that <html> had when caching started", async () => {
+  const { view, pageDocument } = createConnectedPage()
+  pageDocument.documentElement.setAttribute("lang", "en")
+  pageDocument.documentElement.setAttribute("dir", "ltr")
+
+  const pending = view.cacheSnapshot()
+  pageDocument.documentElement.setAttribute("lang", "ar")
+  pageDocument.documentElement.setAttribute("dir", "rtl")
+
+  const cached = await pending
+  assert.equal(cached.lang, "en")
+  assert.equal(cached.dir, "ltr")
+  assert.equal(view.getCachedSnapshotForLocation(view.lastRenderedLocation).lang, "en")
+  assert.equal(view.getCachedSnapshotForLocation(view.lastRenderedLocation).dir, "ltr")
+})
+
 test("normal clone failures reach the caller and do not block a later cache write", async () => {
   const view = createView()
   const snapshot = createSnapshot("Broken")

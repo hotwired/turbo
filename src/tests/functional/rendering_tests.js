@@ -222,6 +222,56 @@ test("changes the html[dir] attribute", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
 })
 
+test("restores the html[lang] attribute when navigating back and forward", async ({ page }) => {
+  await page.click("#es_locale_link")
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("html")).toHaveAttribute("lang", "es")
+
+  await page.goBack()
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("html")).not.toHaveAttribute("lang")
+
+  await page.goForward()
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("html")).toHaveAttribute("lang", "es")
+})
+
+test("restores the html[dir] attribute when navigating back and forward", async ({ page }) => {
+  await page.click("#dir-rtl")
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
+
+  await page.goBack()
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("html")).not.toHaveAttribute("dir")
+
+  await page.goForward()
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
+})
+
+test("renders a preview with the html[lang] attribute of the cached page", async ({ page }) => {
+  await page.click("#es_locale_link")
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("html")).toHaveAttribute("lang", "es")
+
+  let releaseResponse
+  const response = new Promise((resolve) => (releaseResponse = resolve))
+  await page.route("**/src/tests/fixtures/rendering.html", async (route) => {
+    await response
+    await route.continue()
+  })
+  await page.evaluate(() => window.Turbo.visit("/src/tests/fixtures/rendering.html"))
+
+  await expect(page.locator("html")).toHaveAttribute("data-turbo-preview")
+  await expect(page.locator("html")).not.toHaveAttribute("lang")
+
+  releaseResponse()
+  await nextEventNamed(page, "turbo:load")
+  await expect(page.locator("html")).not.toHaveAttribute("data-turbo-preview")
+  await expect(page.locator("html")).not.toHaveAttribute("lang")
+})
+
 test("accumulates script elements in head", async ({ page }) => {
   const assetElements = () => page.$$('script')
   const originalElements = await assetElements()
