@@ -10,8 +10,10 @@ export class ErrorRenderer extends Renderer {
 
   async render() {
     this.#setLanguage()
-    this.replaceHeadAndBody()
-    this.activateScriptElements()
+    await this.preservingPermanentElements(() => {
+      this.replaceHeadAndBody()
+      this.activateScriptElements()
+    })
   }
 
   replaceHeadAndBody() {
