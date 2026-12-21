@@ -111,6 +111,31 @@ test("a bare frame src write after promotion does not inherit its history action
   expect(await page.evaluate(() => window.frameHistoryDocument === document)).toEqual(true)
 })
 
+test("each history entry of a promoted frame restores its own scroll position", async ({ page }) => {
+  const secondPath = `${framePath}?navigation=second`
+  await page.evaluate(() => document.body.style.minHeight = "4000px")
+  await scrollTo(page, 100)
+
+  await page.locator("#link-outside-frame-action-advance").evaluate((link) => link.click())
+  await expectHistoryPage(page, framePath, "Frame: Loaded")
+  await scrollTo(page, 200)
+
+  await page.locator("#link-outside-frame-action-advance").evaluate((link, path) => {
+    link.href = path
+    link.click()
+  }, secondPath)
+  await expectHistoryPage(page, secondPath, "Frame: Loaded")
+  await scrollTo(page, 300)
+
+  await page.goBack()
+  await expectHistoryPage(page, framePath, "Frame: Loaded")
+  await expectScrollPosition(page, 200)
+
+  await page.goBack()
+  await expectHistoryPage(page, sourcePath, "Frames: #frame")
+  await expectScrollPosition(page, 100)
+})
+
 for (const { name, destination, frameText, renderMethod } of [
   { name: "a different pathname", destination: framePath, frameText: "Frame: Loaded", renderMethod: "replace" },
   { name: "the same pathname", destination: `${sourcePath}?replace=same-path`, frameText: "Frames: #frame", renderMethod: "morph" }
@@ -209,6 +234,19 @@ async function expectHistoryPage(page, path, frameText) {
   await expect(page.locator("#frame h2")).toHaveText(frameText)
   if (path === sourcePath) await expect(page.locator("#frame")).not.toHaveAttribute("src")
   expect(await page.evaluate(() => window.frameHistoryDocument === document)).toEqual(true)
+}
+
+function scrollTo(page, y) {
+  return page.evaluate((y) => new Promise((resolve) => {
+    addEventListener("scroll", () => requestAnimationFrame(resolve), { once: true })
+    scrollTo({ left: 0, top: y, behavior: "instant" })
+  }), y)
+}
+
+async function expectScrollPosition(page, y) {
+  await expect.poll(() => page.evaluate(() => scrollY)).toEqual(y)
+  // Let the scroll event of the restored position fire before the next traversal moves on.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 }
 
 function cachedFrameText(page, path) {
