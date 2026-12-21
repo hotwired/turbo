@@ -17,19 +17,15 @@ export class FrameRenderer extends Renderer {
 
   async render() {
     await nextRepaint()
-    this.preservingPermanentElements(() => {
-      this.loadFrameElement()
+    this.delegate.willRenderFrame(this.currentElement, this.newElement)
+    await this.preservingPermanentElements(() => {
+      this.renderElement(this.currentElement, this.newElement)
     })
     this.scrollFrameIntoView()
     await nextRepaint()
     this.focusFirstAutofocusableElement()
     await nextRepaint()
     this.activateScriptElements()
-  }
-
-  loadFrameElement() {
-    this.delegate.willRenderFrame(this.currentElement, this.newElement)
-    this.renderElement(this.currentElement, this.newElement)
   }
 
   scrollFrameIntoView() {
