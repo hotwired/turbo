@@ -25,6 +25,11 @@ test("a promoted frame preserves head elements and attributes omitted from its r
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "/original-page")
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", /Original/)
   await expect(page.locator('link[rel="icon"]')).toHaveCount(2)
+  expect(await alternateLanguageLinks(page)).toEqual([
+    ["en", "/original-page"],
+    ["fr", "/fr/original-page"],
+    ["x-default", "/original-page"]
+  ])
   expect(await page.evaluate(() => document.querySelector('meta[name="csrf-token"]') === window.originalCsrfToken)).toBe(true)
 })
 
@@ -147,6 +152,18 @@ test("a promoted frame replaces supplied base and link groups without removing o
     .toEqual(["#new-16-first", "#new-16-second"])
 })
 
+test("a promoted frame replaces the supplied language alternates and keeps other alternate links", async ({ page }) => {
+  await promoteFrame(page, "#to-partial-head")
+
+  expect(await alternateLanguageLinks(page)).toEqual([
+    ["en", "/promoted-page"],
+    ["x-default", "/promoted-page"]
+  ])
+  await expect(page.locator('link[rel="alternate"][hreflang][media]')).toHaveAttribute("href", "/m/original-page")
+  await expect(page.locator('link[rel="alternate"][hreflang][type]')).toHaveAttribute("href", "/fr/original-feed")
+  await expect(page.locator('link[rel="alternate"]:not([hreflang])')).toHaveAttribute("href", "/original-feed")
+})
+
 test("a promoted frame reloads before activating a changed tracked asset", async ({ page }) => {
   await page.evaluate(() => {
     const script = document.createElement("script")
@@ -200,4 +217,11 @@ test("an ordinary Drive visit still removes omitted metadata and empty document 
 async function promoteFrame(page, selector) {
   await page.click(selector)
   await nextEventNamed(page, "turbo:load")
+}
+
+// The language alternates without a type or a media query, which form one group.
+function alternateLanguageLinks(page) {
+  return page.locator('link[rel="alternate"][hreflang]:not([type]):not([media])').evaluateAll((links) => {
+    return links.map((link) => [link.hreflang, link.getAttribute("href")])
+  })
 }
