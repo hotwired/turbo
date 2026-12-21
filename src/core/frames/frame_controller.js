@@ -26,6 +26,7 @@ import { MorphingFrameRenderer } from "./morphing_frame_renderer"
 import { session } from "../index"
 import { StreamMessage } from "../streams/stream_message"
 import { PageSnapshot } from "../drive/page_snapshot"
+import { PageRenderer } from "../drive/page_renderer"
 import { TurboFrameMissingError } from "../errors"
 import { VisitState } from "../drive/visit"
 
@@ -526,7 +527,10 @@ export class FrameController {
       const snapshot = new Snapshot(newFrameElement)
       const delegate = {
         willRenderFrame: (currentElement) => {
-          if (proposedVisit) proposedVisit.previousFrameElement = currentElement.cloneNode(true)
+          if (proposedVisit) {
+            proposedVisit.previousFrameElement = currentElement.cloneNode(true)
+            if (fetchResponse.succeeded) this.#renderPromotedMetadata(proposedVisit, document)
+          }
         }
       }
       const renderer = new rendererClass(delegate, this.view.snapshot, snapshot, false, false)
@@ -626,6 +630,28 @@ export class FrameController {
     if (visit?.state === VisitState.started && visit.willRender) return visit
   }
 
+  // The promoted visit would merge the response's metadata an animation frame
+  // after the frame renders. Merge it with the frame contents instead, so that
+  // nothing can snapshot the new contents and location with the previous title.
+  #renderPromotedMetadata(proposedVisit, responseDocument) {
+    if (
+      proposedVisit.historyChanged && !this.#pageVisitInProgress() && !session.view.renderPromise &&
+      document.body === proposedVisit.liveSnapshot.element &&
+      session.history.entryDocumentIdentifier === proposedVisit.documentIdentifier &&
+      session.location.href === proposedVisit.location.href
+    ) {
+      const currentSnapshot = session.view.snapshot
+      const renderer = new PageRenderer(currentSnapshot, PageSnapshot.fromDocument(responseDocument), false, false)
+
+      if (renderer.shouldRender) {
+        proposedVisit.previousHeadSnapshot = currentSnapshot.headSnapshot
+        // Synchronous: mergeProvisionalElements() does not wait for anything.
+        renderer.mergeMetadata()
+        proposedVisit.liveSnapshot = session.view.snapshot
+      }
+    }
+  }
+
   #prepareSnapshotsForVisit(proposedVisit) {
     const frameSelector = `#${CSS.escape(this.id)}`
     const cachedFrame = proposedVisit.snapshot.element.querySelector(frameSelector)
@@ -633,6 +659,13 @@ export class FrameController {
       replaceElementContents(cachedFrame, proposedVisit.previousFrameElement)
     }
     delete proposedVisit.previousFrameElement
+
+    // Like the frame, the head is cached as it was just before this render.
+    if (proposedVisit.previousHeadSnapshot) {
+      const { documentElement, element } = proposedVisit.snapshot
+      proposedVisit.snapshot = new PageSnapshot(documentElement, element, proposedVisit.previousHeadSnapshot)
+    }
+    delete proposedVisit.previousHeadSnapshot
 
     proposedVisit.advancedSnapshot = proposedVisit.liveSnapshot.clone()
     if (!proposedVisit.liveSnapshot.element.contains(this.element)) {

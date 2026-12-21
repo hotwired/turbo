@@ -36,6 +36,13 @@ export class PageRenderer extends Renderer {
     await this.mergeHead()
   }
 
+  // The language, direction, and provisional head elements of the new snapshot,
+  // without its stylesheets and scripts.
+  mergeMetadata() {
+    this.#setLanguage()
+    return this.mergeProvisionalElements()
+  }
+
   async render() {
     if (this.willRender) {
       await this.replaceBody()
