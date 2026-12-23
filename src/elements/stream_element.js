@@ -45,7 +45,7 @@ export class StreamElement extends HTMLElement {
       const event = this.beforeRenderEvent
 
       if (this.dispatchEvent(event)) {
-        await nextRepaint()
+        await nextRepaintInArrivalOrder()
         await event.detail.render(this)
       }
     })())
@@ -204,4 +204,20 @@ export class StreamElement extends HTMLElement {
       return []
     }
   }
+}
+
+const unfinishedWaits = []
+
+// Each stream waits for its own repaint: an animation frame, or a timer while the page is hidden.
+// When the page hides or shows, a newer stream's repaint can come first. The older streams still
+// waiting then stop waiting too, so that streams always render in the order they arrived.
+function nextRepaintInArrivalOrder() {
+  return new Promise((finishWait) => {
+    unfinishedWaits.push(finishWait)
+
+    nextRepaint().then(() => {
+      const upToThisStream = unfinishedWaits.indexOf(finishWait) + 1
+      unfinishedWaits.splice(0, upToThisStream).forEach((finishWait) => finishWait())
+    })
+  })
 }
