@@ -320,3 +320,45 @@ test("action=update method=morph", async () => {
   assert.ok(subject.find("div#hello > h1#hello-child-element"))
   assert.equal(subject.find("div#hello > h1#hello-child-element").textContent, "Hello Turbo Morphed")
 })
+
+test("renders streams in order when the page is hidden while one is waiting to render", async () => {
+  await withVisibilityState("visible", async (changeVisibilityState) => {
+    subject.append(createStreamElement("update", "hello", createTemplateElement("older")))
+    changeVisibilityState("hidden")
+    subject.append(createStreamElement("update", "hello", createTemplateElement("newer")))
+
+    await sleep(100)
+
+    assert.equal(subject.find("#hello")?.textContent, "newer")
+  })
+})
+
+test("renders streams in order when the page is shown while one is waiting to render", async () => {
+  await withVisibilityState("hidden", async (changeVisibilityState) => {
+    const { setTimeout } = window
+    // Hidden pages throttle timers, so a timer can fire after the next animation frame
+    window.setTimeout = (callback) => setTimeout(callback, 50)
+    subject.append(createStreamElement("update", "hello", createTemplateElement("older")))
+    window.setTimeout = setTimeout
+
+    changeVisibilityState("visible")
+    subject.append(createStreamElement("update", "hello", createTemplateElement("newer")))
+
+    await sleep(100)
+
+    assert.equal(subject.find("#hello")?.textContent, "newer")
+  })
+})
+
+async function withVisibilityState(visibilityState, callback) {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibilityState })
+
+  try {
+    await callback((newVisibilityState) => {
+      visibilityState = newVisibilityState
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+  } finally {
+    delete document.visibilityState
+  }
+}

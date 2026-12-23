@@ -49,11 +49,18 @@ export function cancelEvent(event) {
 }
 
 export function nextRepaint() {
-  if (document.visibilityState === "hidden") {
-    return nextEventLoopTick()
-  } else {
-    return nextAnimationFrame()
-  }
+  const repaint = document.visibilityState === "hidden" ? nextEventLoopTick() : nextAnimationFrame()
+
+  return new Promise((resolve) => {
+    // Stop waiting when visibility changes, so that later calls can't resolve before this one
+    const finish = () => {
+      document.removeEventListener("visibilitychange", finish)
+      resolve()
+    }
+
+    document.addEventListener("visibilitychange", finish)
+    repaint.then(finish)
+  })
 }
 
 export function nextAnimationFrame() {
