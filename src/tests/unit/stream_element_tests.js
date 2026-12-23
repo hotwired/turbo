@@ -1,5 +1,5 @@
 import { StreamElement } from "../../elements"
-import { nextAnimationFrame } from "../../util"
+import { nextAnimationFrame, nextEventLoopTick } from "../../util"
 import { DOMTestCase } from "../helpers/dom_test_case"
 import { assert, waitUntil } from "@open-wc/testing"
 import { sleep } from "../helpers/page"
@@ -20,14 +20,39 @@ function createTemplateElement(html) {
   return element
 }
 
+const requestAnimationFrame = window.requestAnimationFrame.bind(window)
+const framesHeldWhileHidden = []
+
+// Browsers run no animation frames while a page is hidden. The ones that were due run once it's shown.
+function requestAnimationFrameWhenVisible(callback) {
+  return requestAnimationFrame(() => {
+    document.visibilityState === "hidden" ? framesHeldWhileHidden.push(callback) : callback()
+  })
+}
+
+function hidePage() {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" })
+}
+
+function showPage() {
+  delete document.visibilityState
+  framesHeldWhileHidden.splice(0).forEach((callback) => callback())
+}
+
 export class StreamElementTests extends DOMTestCase {}
 
 let subject
 
 setup(() => {
+  window.requestAnimationFrame = requestAnimationFrameWhenVisible
   subject = new StreamElementTests()
   subject.setup()
   subject.fixtureHTML = `<div><div id="hello">Hello Turbo</div></div>`
+})
+
+teardown(() => {
+  showPage()
+  window.requestAnimationFrame = requestAnimationFrame
 })
 
 test("action=append", async () => {
@@ -319,4 +344,57 @@ test("action=update method=morph", async () => {
   assert.ok(subject.find("div#hello"))
   assert.ok(subject.find("div#hello > h1#hello-child-element"))
   assert.equal(subject.find("div#hello > h1#hello-child-element").textContent, "Hello Turbo Morphed")
+})
+
+test("a canceled stream is not rendered by a stream that arrives while the page is hidden", async () => {
+  const canceled = createStreamElement("append", "hello", createTemplateElement(" canceled"))
+  canceled.addEventListener("turbo:before-stream-render", (event) => event.preventDefault())
+
+  subject.append(canceled)
+  hidePage()
+  subject.append(createStreamElement("append", "hello", createTemplateElement(" next")))
+  await nextEventLoopTick()
+  showPage()
+  await nextAnimationFrame()
+
+  assert.equal(subject.find("#hello").textContent, "Hello Turbo next")
+})
+
+test("a stream that fails to render does not affect a stream that arrives while the page is hidden", async () => {
+  const error = new Error("failed to render")
+  const failing = createStreamElement("append", "hello", createTemplateElement(" failing"))
+  failing.addEventListener("turbo:before-stream-render", ({ detail }) => {
+    detail.render = () => { throw error }
+  })
+  const reportedErrors = []
+  const consoleError = console.error
+  console.error = (error) => reportedErrors.push(error)
+
+  try {
+    subject.append(failing)
+    hidePage()
+    subject.append(createStreamElement("append", "hello", createTemplateElement(" next")))
+    await nextEventLoopTick()
+    showPage()
+    await nextAnimationFrame()
+  } finally {
+    console.error = consoleError
+  }
+
+  assert.equal(subject.find("#hello").textContent, "Hello Turbo next")
+  assert.deepEqual(reportedErrors, [error])
+})
+
+test("a stream that is still rendering does not hold up a stream that arrives while the page is hidden", async () => {
+  const pending = createStreamElement("append", "hello", createTemplateElement(" pending"))
+  pending.addEventListener("turbo:before-stream-render", ({ detail }) => {
+    detail.render = () => new Promise(() => {})
+  })
+
+  subject.append(pending)
+  hidePage()
+  subject.append(createStreamElement("append", "hello", createTemplateElement(" next")))
+  await nextEventLoopTick()
+
+  assert.equal(subject.find("#hello").textContent, "Hello Turbo next")
 })
