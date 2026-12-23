@@ -24,12 +24,16 @@ function createAppendStream(text) {
   return createStreamElement("append", "hello", createTemplateElement(text))
 }
 
-const requestAnimationFrame = window.requestAnimationFrame.bind(window)
+const originalRequestAnimationFrame = window.requestAnimationFrame.bind(window)
 
 // Like a browser, runs the callback once the page is visible.
 function requestAnimationFrameWhenVisible(callback) {
-  return requestAnimationFrame(() => {
-    document.visibilityState === "hidden" ? requestAnimationFrameWhenVisible(callback) : callback()
+  originalRequestAnimationFrame(() => {
+    if (document.visibilityState === "hidden") {
+      requestAnimationFrameWhenVisible(callback)
+    } else {
+      callback()
+    }
   })
 }
 
@@ -54,8 +58,9 @@ setup(() => {
 
 teardown(async () => {
   showPage()
+  // Let streams still waiting for a frame render now, rather than during the next test.
   await nextAnimationFrame()
-  window.requestAnimationFrame = requestAnimationFrame
+  window.requestAnimationFrame = originalRequestAnimationFrame
 })
 
 test("action=append", async () => {
@@ -376,7 +381,7 @@ test("streams render in order when the page is shown while one is waiting", asyn
   assert.equal(subject.find("#hello").textContent, "Hello Turbo 1 2")
 })
 
-test("a canceled stream is not rendered by a stream that arrives while the page is hidden", async () => {
+test("a canceled stream stays unrendered when a newer stream arrives while the page is hidden", async () => {
   const canceled = createAppendStream(" canceled")
   canceled.addEventListener("turbo:before-stream-render", (event) => event.preventDefault())
 
@@ -390,7 +395,7 @@ test("a canceled stream is not rendered by a stream that arrives while the page 
   assert.equal(subject.find("#hello").textContent, "Hello Turbo next")
 })
 
-test("a stream that fails to render does not affect a stream that arrives while the page is hidden", async () => {
+test("a newer stream renders while the page is hidden when an older one fails to render", async () => {
   const error = new Error("failed to render")
   const failing = createAppendStream(" failing")
   failing.addEventListener("turbo:before-stream-render", ({ detail }) => {
@@ -415,7 +420,7 @@ test("a stream that fails to render does not affect a stream that arrives while 
   assert.deepEqual(reportedErrors, [error])
 })
 
-test("a stream that is still rendering does not hold up a stream that arrives while the page is hidden", async () => {
+test("a newer stream renders while the page is hidden when an older one is still rendering", async () => {
   const pending = createAppendStream(" pending")
   pending.addEventListener("turbo:before-stream-render", ({ detail }) => {
     detail.render = () => new Promise(() => {})

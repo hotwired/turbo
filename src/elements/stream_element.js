@@ -216,8 +216,10 @@ function nextRepaintInArrivalOrder() {
     unfinishedWaits.push(finishWait)
 
     nextRepaint().then(() => {
-      const upToThisStream = unfinishedWaits.indexOf(finishWait) + 1
-      unfinishedWaits.splice(0, upToThisStream).forEach((finishWait) => finishWait())
+      while (unfinishedWaits.includes(finishWait)) {
+        const finishOldestWait = unfinishedWaits.shift()
+        finishOldestWait()
+      }
     })
   })
 }
