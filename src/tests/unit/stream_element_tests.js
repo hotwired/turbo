@@ -50,8 +50,9 @@ setup(() => {
   subject.fixtureHTML = `<div><div id="hello">Hello Turbo</div></div>`
 })
 
-teardown(() => {
+teardown(async () => {
   showPage()
+  await nextAnimationFrame()
   window.requestAnimationFrame = requestAnimationFrame
 })
 
@@ -344,6 +345,33 @@ test("action=update method=morph", async () => {
   assert.ok(subject.find("div#hello"))
   assert.ok(subject.find("div#hello > h1#hello-child-element"))
   assert.equal(subject.find("div#hello > h1#hello-child-element").textContent, "Hello Turbo Morphed")
+})
+
+test("streams render in order when the page hides while one is waiting", async () => {
+  subject.append(createStreamElement("append", "hello", createTemplateElement(" 1")))
+  hidePage()
+  subject.append(createStreamElement("append", "hello", createTemplateElement(" 2")))
+  subject.append(createStreamElement("append", "hello", createTemplateElement(" 3")))
+  await nextEventLoopTick()
+
+  assert.equal(subject.find("#hello").textContent, "Hello Turbo 1 2 3")
+
+  showPage()
+  await nextAnimationFrame()
+
+  assert.equal(subject.find("#hello").textContent, "Hello Turbo 1 2 3")
+})
+
+test("streams render in order when the page is shown while one is waiting", async () => {
+  hidePage()
+  subject.append(createStreamElement("append", "hello", createTemplateElement(" 1")))
+  showPage()
+  // Run the frame before the first stream's timer, which browsers can delay.
+  window.requestAnimationFrame = (callback) => callback()
+  subject.append(createStreamElement("append", "hello", createTemplateElement(" 2")))
+  await nextEventLoopTick()
+
+  assert.equal(subject.find("#hello").textContent, "Hello Turbo 1 2")
 })
 
 test("a canceled stream is not rendered by a stream that arrives while the page is hidden", async () => {
