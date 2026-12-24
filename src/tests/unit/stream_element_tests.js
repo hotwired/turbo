@@ -58,9 +58,9 @@ setup(() => {
 
 teardown(async () => {
   showPage()
+  window.requestAnimationFrame = originalRequestAnimationFrame
   // Let streams still waiting for a frame render now, rather than during the next test.
   await nextAnimationFrame()
-  window.requestAnimationFrame = originalRequestAnimationFrame
 })
 
 test("action=append", async () => {
@@ -379,6 +379,24 @@ test("streams render in order when the page is shown while one is waiting", asyn
   await nextEventLoopTick()
 
   assert.equal(subject.find("#hello").textContent, "Hello Turbo 1 2")
+})
+
+test("a stream keeps waiting for its own frame when an older one renders", async () => {
+  subject.append(createAppendStream(" 1"))
+  hidePage()
+  subject.append(createAppendStream(" 2"))
+  showPage()
+  let renderNextFrame
+  window.requestAnimationFrame = (callback) => { renderNextFrame = callback }
+  subject.append(createAppendStream(" 3"))
+  await nextEventLoopTick()
+
+  assert.equal(subject.find("#hello").textContent, "Hello Turbo 1 2")
+
+  renderNextFrame()
+  await nextEventLoopTick()
+
+  assert.equal(subject.find("#hello").textContent, "Hello Turbo 1 2 3")
 })
 
 test("a canceled stream stays unrendered when a newer stream arrives while the page is hidden", async () => {
