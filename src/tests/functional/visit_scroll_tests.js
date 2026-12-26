@@ -39,6 +39,37 @@ for (const scroll of ["preserve", "reset", undefined]) {
   })
 }
 
+test("Back restores the scroll position preserved by a page refresh", async ({ page }) => {
+  await page.goto("/src/tests/fixtures/page_refresh.html")
+  await scrollPageTo(page, 100)
+  await readEventLogs(page)
+  await page.evaluate(() => window.Turbo.session.refresh(location.href))
+  await nextEventNamed(page, "turbo:load")
+  expect(await scrollPosition(page)).toEqual({ x: 0, y: 100 })
+
+  await visitWithScroll(page, path)
+  await page.goBack()
+  await nextEventNamed(page, "turbo:load")
+  expect(await scrollPosition(page)).toEqual({ x: 0, y: 100 })
+})
+
+test("Back ignores scrolling on the outgoing page before rendering", async ({ page }) => {
+  await page.goto(`${path}?page=previous`)
+  await scrollPageTo(page, 300)
+  await visitWithScroll(page, `${path}?page=current`)
+
+  await page.evaluate(() => {
+    addEventListener("turbo:before-render", (event) => {
+      event.preventDefault()
+      addEventListener("scroll", () => event.detail.resume(), { once: true })
+      window.scrollTo(0, 100)
+    }, { once: true })
+  })
+  await page.goBack()
+  await nextEventNamed(page, "turbo:load")
+  expect(await scrollPosition(page)).toEqual({ x: 0, y: 300 })
+})
+
 async function scrollPageTo(page, y) {
   await page.evaluate((y) => new Promise((resolve) => {
     const finish = () => requestAnimationFrame(() => resolve())

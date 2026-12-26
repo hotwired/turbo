@@ -239,7 +239,9 @@ export class Session {
   // Scroll observer delegate
 
   scrollPositionChanged(position) {
-    this.history.updateRestorationData({ scrollPosition: position })
+    if (this.history.entryDocumentIdentifier === this.history.renderedDocumentIdentifier) {
+      this.history.updateRestorationData({ scrollPosition: position })
+    }
   }
 
   // Form click observer delegate
@@ -303,6 +305,7 @@ export class Session {
     this.view.unmarkVisitDirection()
     clearBusyState(document.documentElement)
     if (!this.view.forceReloaded) {
+      if (!visit.scrolled) this.scrollObserver.onScroll()
       this.notifyApplicationAfterPageLoad(Visit.getPageLoadTimingMetrics(visit))
     }
   }
