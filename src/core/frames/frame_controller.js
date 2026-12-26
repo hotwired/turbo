@@ -412,9 +412,11 @@ export class FrameController {
     let frame = this.element
 
     // Render errors next to the form when possible, and in the frame it targets otherwise.
-    if (targetFrame && targetFrame !== frame) {
+    // Other failures are often full pages, where the targeted frame is part of the layout.
+    if (targetFrame && targetFrame !== frame && fetchResponse.statusCode === 422) {
+      const { src } = targetFrame
       const { body } = parseHTMLDocument((await fetchResponse.responseHTML) || "")
-      const isCurrent = this.formSubmission === formSubmission && targetFrame.isConnected
+      const isCurrent = this.formSubmission === formSubmission && targetFrame.isConnected && targetFrame.src === src
       if (isCurrent && !containsFrame(body, frame) && containsFrameContent(body, targetFrame)) {
         frame = targetFrame
       }
@@ -937,9 +939,9 @@ function containsFrame(container, { id }) {
   return container.querySelector(`turbo-frame[id="${id}"], turbo-frame[src][recurse~="${id}"]`) != null
 }
 
-// An empty frame, such as a modal placeholder in the layout of an error page, has no error to show.
+// An empty frame, such as a modal placeholder in a layout, or one that loads its content has no error to show.
 function containsFrameContent(container, { id }) {
-  const frame = container.querySelector(`turbo-frame[id="${CSS.escape(id)}"]`)
+  const frame = container.querySelector(`turbo-frame[id="${CSS.escape(id)}"]:not([src])`)
   return frame != null && (frame.childElementCount > 0 || frame.textContent.trim() != "")
 }
 
