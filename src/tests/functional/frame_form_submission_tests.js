@@ -160,6 +160,85 @@ test("removing a destination with recurse preserves its GET submission", async (
   await submissionEnded(page, "external-form")
 })
 
+test("a failed submission renders in the targeted frame when the response only contains that frame", async ({ page }) => {
+  await rejectSubmissions(page, `<turbo-frame id="destination"><h2>Name is missing</h2></turbo-frame>`)
+  await submitForm(page, "form-a")
+
+  await expect(page.locator("#destination")).toHaveText("Name is missing")
+  await expect(page.locator("#source-a #form-a")).toBeAttached()
+  await expect(page).toHaveURL(/\/frames\/form_submission_lifecycle\.html$/)
+})
+
+test("a failed submission renders in the form's own frame when the response contains both frames", async ({ page }) => {
+  await rejectSubmissions(page, `
+    <turbo-frame id="source-a"><h2>Name is missing</h2></turbo-frame>
+    <turbo-frame id="destination"><h2>Unrelated</h2></turbo-frame>
+  `)
+  await submitForm(page, "form-a")
+
+  await expect(page.locator("#source-a")).toHaveText("Name is missing")
+  await expect(page.locator("#destination")).toHaveText("Original destination")
+})
+
+test("a failed submission does not empty the targeted frame when the response has no content for it", async ({ page }) => {
+  await rejectSubmissions(page, `<h1>Server error</h1><turbo-frame id="destination"> </turbo-frame>`)
+  await submitForm(page, "form-a")
+
+  await expect(page.locator("#source-a")).toHaveText("Content missing")
+  await expect(page.locator("#destination")).toHaveText("Original destination")
+  await expect.poll(() => pageErrors.get(page).splice(0).length).toEqual(1)
+})
+
+test("a failed submission reports the missing frame when the targeted frame was removed", async ({ page }) => {
+  await rejectSubmissions(page, `<turbo-frame id="destination"><h2>Name is missing</h2></turbo-frame>`)
+  await page.locator("#form-a").evaluate((form) => {
+    form.method = "post"
+    form.action += "?"
+    addEventListener("turbo:before-fetch-response", () => document.getElementById("destination").remove())
+  })
+  await submitForm(page, "form-a")
+
+  await expect(page.locator("#source-a")).toHaveText("Content missing")
+  await expect.poll(() => pageErrors.get(page).splice(0).length).toEqual(1)
+})
+
+test("a failed submission from a frame without an id renders in the targeted frame", async ({ page }) => {
+  await rejectSubmissions(page, `<turbo-frame id="destination"><h2>Name is missing</h2></turbo-frame>`)
+  await page.locator("#source-a").evaluate((frame) => frame.removeAttribute("id"))
+  await submitForm(page, "form-a")
+
+  await expect(page.locator("#destination")).toHaveText("Name is missing")
+  await expect(page.locator("#form-a")).toBeAttached()
+})
+
+test("a failed submission does not replace the result of a newer one in the targeted frame", async ({ page }) => {
+  await rejectSubmissions(page, `<turbo-frame id="destination"><h2>Name is missing</h2></turbo-frame>`)
+  await page.evaluate(() => {
+    addEventListener("turbo:before-fetch-response", ({ detail: { fetchResponse } }) => {
+      const { responseHTML } = fetchResponse
+      const held = new Promise((resolve) => window.finishResponse = () => resolve(responseHTML))
+      Object.defineProperty(fetchResponse, "responseHTML", { value: held })
+    }, { once: true })
+  })
+  await submitForm(page, "form-a")
+  await submissionEnded(page, "form-a")
+
+  await page.unroute("**/frames/form_submission_target.html?*")
+  await submitForm(page, "form-a")
+  await expect(page.locator("#destination")).toHaveText("Updated destination")
+
+  await page.evaluate(() => window.finishResponse())
+  await expect(page.locator("#source-a")).toHaveText("Content missing")
+  await expect(page.locator("#destination")).toHaveText("Updated destination")
+  await expect.poll(() => pageErrors.get(page).splice(0).length).toEqual(1)
+})
+
+async function rejectSubmissions(page, body) {
+  await page.route("**/frames/form_submission_target.html?*", (route) => {
+    return route.fulfill({ status: 422, contentType: "text/html", body })
+  })
+}
+
 async function holdRequests(page, count = 1, pattern = "**/frames/form_submission_target.html?*") {
   const requests = []
   heldRequests.set(page, requests)

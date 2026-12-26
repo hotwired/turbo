@@ -363,9 +363,7 @@ export class FrameController {
   }
 
   formSubmissionFailedWithResponse(formSubmission, fetchResponse) {
-    this.#pendingMorphRefresh = false
-    this.#resolveLazyLoadPromise = null
-    this.element.delegate.loadResponse(fetchResponse, formSubmission.fetchRequest.url)
+    this.#loadFailedFormSubmissionResponse(formSubmission, fetchResponse)
     session.clearCache()
   }
 
@@ -408,6 +406,24 @@ export class FrameController {
   viewInvalidated() {}
 
   // Private
+
+  async #loadFailedFormSubmissionResponse(formSubmission, fetchResponse) {
+    const targetFrame = this.#formSubmissionContexts.get(formSubmission)?.frame
+    let frame = this.element
+
+    // Render errors next to the form when possible, and in the frame it targets otherwise.
+    if (targetFrame && targetFrame !== frame) {
+      const { body } = parseHTMLDocument((await fetchResponse.responseHTML) || "")
+      const isCurrent = this.formSubmission === formSubmission && targetFrame.isConnected
+      if (isCurrent && !containsFrame(body, frame) && containsFrameContent(body, targetFrame)) {
+        frame = targetFrame
+      }
+    }
+
+    frame.delegate.#pendingMorphRefresh = false
+    frame.delegate.#resolveLazyLoadPromise = null
+    await frame.delegate.loadResponse(fetchResponse, formSubmission.fetchRequest.url)
+  }
 
   #observeLazyLoad() {
     if (this.isActive) {
@@ -914,6 +930,17 @@ function activateElement(element, currentURL) {
       return element
     }
   }
+}
+
+function containsFrame(container, { id }) {
+  id = CSS.escape(id)
+  return container.querySelector(`turbo-frame[id="${id}"], turbo-frame[src][recurse~="${id}"]`) != null
+}
+
+// An empty frame, such as a modal placeholder in the layout of an error page, has no error to show.
+function containsFrameContent(container, { id }) {
+  const frame = container.querySelector(`turbo-frame[id="${CSS.escape(id)}"]`)
+  return frame != null && (frame.childElementCount > 0 || frame.textContent.trim() != "")
 }
 
 function isRequestAborted(request) {
