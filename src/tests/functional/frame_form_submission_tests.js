@@ -231,8 +231,30 @@ test("a failed submission from a frame without an id renders in the targeted fra
   await expect(page.locator("#form-a")).toBeAttached()
 })
 
-for (const formId of ["form-a", "form-c"]) {
-  test(`a failed submission does not replace the result of a newer one by ${formId} in the targeted frame`, async ({ page }) => {
+test("a failed submission does not replace a page that was loaded into the targeted frame in the meantime", async ({ page }) => {
+  await respondToSubmissions(page, `<turbo-frame id="destination"><h2>Name is missing</h2></turbo-frame>`, 422)
+  const gate = await holdRequests(page)
+  await submitForm(page, "form-a")
+  await gate.arrived
+
+  await page.route("**/newer.html", (route) => {
+    return route.fulfill({ contentType: "text/html", body: `<turbo-frame id="destination"><h2>Newer page</h2></turbo-frame>` })
+  })
+  await page.locator("#destination").evaluate((frame) => frame.src = "/newer.html")
+  await expect(page.locator("#destination")).toHaveText("Newer page")
+
+  gate.requests[0].release()
+  await expect(page.locator("#source-a")).toHaveText("Content missing")
+  await expect(page.locator("#destination")).toHaveText("Newer page")
+  await expect.poll(() => pageErrors.get(page).splice(0).length).toEqual(1)
+})
+
+for (const [description, formId, stream] of [
+  ["from the same form", "form-a", false],
+  ["from another frame", "form-c", false],
+  ["with a stream response", "form-a", true]
+]) {
+  test(`a failed submission does not replace the result of a newer one ${description} in the targeted frame`, async ({ page }) => {
     await submitForm(page, "form-a")
     await expect(page.locator("#destination")).toHaveText("Updated destination")
 
@@ -248,7 +270,12 @@ for (const formId of ["form-a", "form-c"]) {
     await submitForm(page, "form-a")
     await submissionEnded(page, "form-a")
 
-    await respondToSubmissions(page, `<turbo-frame id="destination"><h2>Newer result</h2></turbo-frame>`, 200)
+    if (stream) {
+      const body = `<turbo-stream action="update" target="destination"><template>Newer result</template></turbo-stream>`
+      await respondToSubmissions(page, body, 200, "text/vnd.turbo-stream.html")
+    } else {
+      await respondToSubmissions(page, `<turbo-frame id="destination"><h2>Newer result</h2></turbo-frame>`, 200)
+    }
     await submitForm(page, formId)
     await expect(page.locator("#destination")).toHaveText("Newer result")
 
@@ -259,9 +286,9 @@ for (const formId of ["form-a", "form-c"]) {
   })
 }
 
-async function respondToSubmissions(page, body, status) {
+async function respondToSubmissions(page, body, status, contentType = "text/html") {
   await page.route("**/frames/form_submission_target.html?*", (route) => {
-    return route.fulfill({ status, contentType: "text/html", body })
+    return route.fulfill({ status, contentType, body })
   })
 }
 
@@ -277,7 +304,7 @@ async function holdRequests(page, count = 1, pattern = "**/frames/form_submissio
     const held = { request, release }
     held.finished = (async () => {
       await gate
-      if (!request.failure()) await route.continue()
+      if (!request.failure()) await route.fallback()
     })()
     requests.push(held)
     if (requests.length === count) arrived()

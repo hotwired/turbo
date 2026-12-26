@@ -251,6 +251,7 @@ export class FrameController {
 
     this.#formSubmissionContexts.set(this.formSubmission, {
       frame,
+      initialSrc: frame.src,
       initialBody: frame.ownerDocument.body,
       initialLocation: session.location.href,
       previous
@@ -408,15 +409,14 @@ export class FrameController {
   // Private
 
   async #loadFailedFormSubmissionResponse(formSubmission, fetchResponse) {
-    const targetFrame = this.#formSubmissionContexts.get(formSubmission)?.frame
+    const { frame: targetFrame, initialSrc } = this.#formSubmissionContexts.get(formSubmission) ?? {}
     let frame = this.element
 
     // Render errors next to the form when possible, and in the frame it targets otherwise.
     // Other failures are often full pages, where the targeted frame is part of the layout.
     if (targetFrame && targetFrame !== frame && fetchResponse.statusCode === 422) {
-      const { src } = targetFrame
       const { body } = parseHTMLDocument((await fetchResponse.responseHTML) || "")
-      const isCurrent = this.formSubmission === formSubmission && targetFrame.isConnected && targetFrame.src === src
+      const isCurrent = this.formSubmission === formSubmission && targetFrame.isConnected && targetFrame.src === initialSrc
       if (isCurrent && !containsFrame(body, frame) && containsFrameContent(body, targetFrame)) {
         frame = targetFrame
       }
