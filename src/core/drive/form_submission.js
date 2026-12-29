@@ -5,6 +5,22 @@ import { StreamMessage } from "../streams/stream_message"
 import { prefetchCache } from "./prefetch_cache"
 import { config } from "../config"
 
+const formCleanupCallbacks = new WeakMap()
+
+export function registerFormCleanup(formElement, callback) {
+  formCleanupCallbacks.set(formElement, callback)
+}
+
+export function hasFormCleanup(formElement) {
+  return formCleanupCallbacks.has(formElement)
+}
+
+function takeFormCleanup(formElement) {
+  const callback = formCleanupCallbacks.get(formElement)
+  formCleanupCallbacks.delete(formElement)
+  return callback
+}
+
 export const FormSubmissionState = {
   initialized: "initialized",
   requesting: "requesting",
@@ -22,6 +38,7 @@ export const FormEnctype = {
 
 export class FormSubmission {
   #redirectedResponse
+  #cleanup
 
   state = FormSubmissionState.initialized
 
@@ -39,6 +56,7 @@ export class FormSubmission {
     this.submitter = submitter
     this.fetchRequest = new FetchRequest(this, method, action, undefined, formElement, enctype)
     this.mustRedirect = mustRedirect
+    this.#cleanup = takeFormCleanup(formElement)
   }
 
   get method() {
@@ -78,32 +96,42 @@ export class FormSubmission {
   async start() {
     const { initialized, requesting } = FormSubmissionState
     const confirmationMessage = getAttribute("data-turbo-confirm", this.submitter, this.formElement)
+    let performed = false
 
-    if (typeof confirmationMessage === "string") {
-      const confirmMethod = typeof config.forms.confirm === "function" ?
-        config.forms.confirm :
-        FormSubmission.confirmMethod
+    try {
+      if (typeof confirmationMessage === "string") {
+        const confirmMethod = typeof config.forms.confirm === "function" ?
+          config.forms.confirm :
+          FormSubmission.confirmMethod
 
-      const answer = await confirmMethod(confirmationMessage, this.formElement, this.submitter)
-      if (!answer) {
-        return
+        const answer = await confirmMethod(confirmationMessage, this.formElement, this.submitter)
+        if (!answer) {
+          return
+        }
       }
-    }
 
-    if (this.state == initialized) {
-      this.state = requesting
-      const body = buildFormData(this.formElement, this.submitter)
-      if (this.state != requesting) return
+      if (this.state == initialized) {
+        this.state = requesting
+        const body = buildFormData(this.formElement, this.submitter)
+        if (this.state != requesting) return
 
-      setFetchRequestBody(this.fetchRequest, body)
-      return this.fetchRequest.perform()
+        setFetchRequestBody(this.fetchRequest, body)
+        performed = true
+        return await this.fetchRequest.perform()
+      }
+    } finally {
+      if (!performed) this.#runCleanup()
     }
   }
 
   stop() {
-    const { stopping, stopped } = FormSubmissionState
+    const { initialized, requesting, stopping, stopped } = FormSubmissionState
     if (this.state != stopping && this.state != stopped) {
+      const startedRequest = this.state != initialized && this.state != requesting
       this.state = stopping
+      if (!startedRequest) {
+        this.#runCleanup()
+      }
       if (this.#redirectedResponse) {
         if (this.submitter?.matches("input")) this.resetSubmitterText()
         // Let the navigator finish replacing the submission before dispatching submit-end.
@@ -194,6 +222,12 @@ export class FormSubmission {
   }
 
   // Private
+
+  #runCleanup() {
+    const cleanup = this.#cleanup
+    this.#cleanup = undefined
+    cleanup?.()
+  }
 
   async #finishRedirectedResponse(request, response) {
     let responseHTML

@@ -1449,6 +1449,60 @@ test("link method form submission inside frame with confirmation cancelled", asy
   await page.click("#link-method-inside-frame-with-confirmation")
 
   await expect(page.locator("#frame div.message"), "Not confirming form submission does not submit the form").not.toBeAttached()
+  await expect(page.locator("body > form[hidden]"), "removes the temporary form").toHaveCount(0)
+})
+
+test("link method form submission outside frame with confirmation cancelled removes temporary form", async ({ page }) => {
+  await page.evaluate(() => {
+    const link = document.getElementById("link-method-outside-frame")
+    link.setAttribute("data-turbo-confirm", "Are you sure?")
+    window.Turbo.config.forms.confirm = () => Promise.resolve(false)
+  })
+
+  await page.click("#link-method-outside-frame")
+  await nextBeat()
+  await page.click("#link-method-outside-frame")
+  await nextBeat()
+
+  await expect(page.locator("body > form[hidden]")).toHaveCount(0)
+  await expect(page.locator("h1")).toHaveText("Form")
+})
+
+test("link method form submission keeps temporary form connected during async confirmation and removes it when superseded", async ({ page }) => {
+  await page.evaluate(() => {
+    const link = document.getElementById("link-method-outside-frame")
+    link.setAttribute("data-turbo-confirm", "Are you sure?")
+    window.confirmChecks = []
+    window.Turbo.config.forms.confirm = (_message, form) => {
+      window.confirmChecks.push(form.isConnected)
+      return new Promise((resolve) => (window.resolveConfirm = resolve))
+    }
+  })
+
+  await page.click("#link-method-outside-frame")
+  await expect.poll(() => page.evaluate(() => window.confirmChecks.length)).toEqual(1)
+  expect(await page.evaluate(() => window.confirmChecks)).toEqual([true])
+  await expect(page.locator("body > form[hidden]")).toHaveCount(1)
+
+  await page.click("#standard form.no-content input[type=submit]")
+  await nextEventNamed(page, "turbo:submit-end")
+
+  await expect(page.locator("body > form[hidden]")).toHaveCount(0)
+  await page.evaluate(() => window.resolveConfirm(true))
+  await nextBeat()
+  await expect(page.locator("body > form[hidden]")).toHaveCount(0)
+})
+
+test("link method form submission prevented by a submit listener removes temporary form", async ({ page }) => {
+  await page.evaluate(() => {
+    document.addEventListener("submit", (event) => event.preventDefault(), { capture: true, once: true })
+  })
+
+  await page.click("#link-method-outside-frame")
+  await nextBeat()
+
+  await expect(page.locator("body > form[hidden]")).toHaveCount(0)
+  await expect(page.locator("h1")).toHaveText("Form")
 })
 
 test("link method form submission outside frame", async ({ page }) => {

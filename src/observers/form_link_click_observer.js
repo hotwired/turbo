@@ -1,4 +1,5 @@
 import { LinkClickObserver } from "./link_click_observer"
+import { hasFormCleanup, registerFormCleanup } from "../core/drive/form_submission"
 import { getVisitAction } from "../util"
 
 export class FormLinkClickObserver {
@@ -64,8 +65,30 @@ export class FormLinkClickObserver {
 
     this.delegate.submittedFormLinkToLocation(link, location, form)
 
+    const removeForm = () => {
+      form.removeEventListener("turbo:submit-end", removeForm)
+      form.remove()
+    }
+
     document.body.appendChild(form)
-    form.addEventListener("turbo:submit-end", () => form.remove(), { once: true })
-    requestAnimationFrame(() => form.requestSubmit())
+    form.addEventListener("turbo:submit-end", removeForm, { once: true })
+    registerFormCleanup(form, removeForm)
+    requestAnimationFrame(() => {
+      if (!form.isConnected) return
+
+      let submitEvent
+      const captureSubmit = (event) => {
+        if (event.target === form) submitEvent = event
+      }
+      window.addEventListener("submit", captureSubmit, true)
+      try {
+        form.requestSubmit()
+      } finally {
+        window.removeEventListener("submit", captureSubmit, true)
+      }
+      if (submitEvent?.defaultPrevented && hasFormCleanup(form)) {
+        removeForm()
+      }
+    })
   }
 }
