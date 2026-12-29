@@ -16,7 +16,7 @@ export class Bardo {
 
   constructor(delegate, permanentElementMap) {
     this.delegate = delegate
-    this.permanentElementMap = permanentElementMap
+    this.permanentElementMap = withoutNestedPairs(permanentElementMap)
   }
 
   enter() {
@@ -65,7 +65,7 @@ export class Bardo {
   // connectedMoveCallback(). A marker keeps its place in the old content, for
   // the clone that the snapshot cache sees.
   holdCurrentPermanentElement(permanentElement) {
-    if (canHold(permanentElement)) {
+    if (canHold(permanentElement) && !this.#isWithinPermanentElement(permanentElement)) {
       this.#holder ??= createHolder()
       const marker = document.createComment("turbo-permanent")
       permanentElement.before(marker)
@@ -108,6 +108,24 @@ export class Bardo {
   get placeholders() {
     return [...document.querySelectorAll("meta[name=turbo-permanent-placeholder][content]")]
   }
+
+  #isWithinPermanentElement(element) {
+    return Object.values(this.permanentElementMap).some(([current]) => current !== element && current.contains(element))
+  }
+}
+
+function withoutNestedPairs(permanentElementMap) {
+  const entries = Object.entries(permanentElementMap)
+
+  return Object.fromEntries(
+    entries.filter(([, pair]) => !entries.some(([, otherPair]) => isNestedWithin(pair, otherPair)))
+  )
+}
+
+function isNestedWithin([currentElement, newElement], [currentAncestor, newAncestor]) {
+  return currentAncestor !== currentElement &&
+    currentAncestor.contains(currentElement) &&
+    newAncestor.contains(newElement)
 }
 
 function createPlaceholderForPermanentElement(permanentElement) {

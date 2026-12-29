@@ -142,6 +142,30 @@ test("renders a frame in a shadow root while its permanent element has focus", a
   await expect(page.locator("#shadow-frame-host #frame-destination")).toBeVisible()
 })
 
+test("keeps nested permanent elements together", async ({ page }) => {
+  await page.evaluate(() => {
+    const nest = (body) => {
+      const outer = body.querySelector("#permanent-popover")
+      outer.innerHTML = `<span id="nested-permanent" data-turbo-permanent>Nested</span>`
+    }
+    nest(document.body)
+    document.getElementById("nested-permanent").mark = "kept"
+    addEventListener("turbo:before-render", ({ detail }) => nest(detail.newBody), { once: true })
+  })
+  await visitDestination(page)
+
+  expect(await page.evaluate(() => document.getElementById("nested-permanent").mark)).toEqual("kept")
+
+  await page.evaluate(() => window.Turbo.visit("/src/tests/fixtures/one.html"))
+  await expect(page.locator("h1"), "visits a page without permanent elements").toHaveText("One")
+  await page.evaluate(() => history.go(-2))
+  await expect(page.locator("h1")).toHaveText("Permanent state")
+  await expect(
+    page.locator("#permanent-popover > #nested-permanent"),
+    "restores the nested permanent element from the cache"
+  ).toHaveText("Nested")
+})
+
 test("keeps permanent elements in the page when rendering fails", async ({ page }) => {
   await page.evaluate(() => {
     addEventListener("turbo:before-render", (event) => {
