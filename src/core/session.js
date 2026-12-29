@@ -305,7 +305,7 @@ export class Session {
     this.view.unmarkVisitDirection()
     clearBusyState(document.documentElement)
     if (!this.view.forceReloaded) {
-      if (!visit.scrolled) this.scrollObserver.onScroll()
+      if (!visit.scrolled || !visit.willRender) this.scrollObserver.onScroll()
       this.notifyApplicationAfterPageLoad(Visit.getPageLoadTimingMetrics(visit))
     }
   }
