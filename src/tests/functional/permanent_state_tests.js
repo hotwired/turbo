@@ -202,6 +202,17 @@ test("loads a permanent frame that connects during a preview", async ({ page }) 
   expect(frameRequests, "requests the frame once after the preview").toEqual(2)
 })
 
+test("reconnects a closed <turbo-stream-source> in a permanent element", async ({ page }) => {
+  await page.locator("#permanent-stream-source turbo-stream-source").evaluate((element) => {
+    element.streamSource.close()
+    window.eventSourceLog.length = 0
+  })
+  await visitDestination(page)
+
+  const log = await page.evaluate(() => window.eventSourceLog)
+  expect(log.filter((entry) => entry == "open")).toHaveLength(1)
+})
+
 test("keeps permanent elements in the page when rendering fails", async ({ page }) => {
   await page.evaluate(() => {
     addEventListener("turbo:before-render", (event) => {
