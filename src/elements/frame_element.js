@@ -43,7 +43,9 @@ export class FrameElement extends HTMLElement {
 
   // Moving the frame within the document (with Element.moveBefore()) keeps it
   // loading and observing, instead of disconnecting and connecting it.
-  connectedMoveCallback() {}
+  connectedMoveCallback() {
+    this.delegate.connectedMove()
+  }
 
   reload() {
     return this.delegate.sourceURLReloaded()

@@ -186,6 +186,22 @@ test("keeps permanent elements in the page during an asynchronous custom render"
   await expect(page.locator("section > #permanent-iframe")).toBeVisible()
 })
 
+test("loads a permanent frame that connects during a preview", async ({ page }) => {
+  let frameRequests = 0
+  await page.route("**/__turbo/delayed_response_body", async (route) => {
+    if (++frameRequests > 1) await route.continue()
+  })
+  await page.goto("/src/tests/fixtures/permanent_state.html")
+  await expect.poll(() => frameRequests, "the frame starts loading").toEqual(1)
+
+  await page.evaluate(() => window.Turbo.visit("/src/tests/fixtures/one.html"))
+  await expect(page.locator("h1"), "caches the page before the frame receives a response").toHaveText("One")
+  await page.evaluate(() => window.Turbo.visit("/src/tests/fixtures/permanent_state.html"))
+
+  await expect(page.locator("#frame h2")).toHaveText("Frame: Loaded")
+  expect(frameRequests, "requests the frame once after the preview").toEqual(2)
+})
+
 test("keeps permanent elements in the page when rendering fails", async ({ page }) => {
   await page.evaluate(() => {
     addEventListener("turbo:before-render", (event) => {
