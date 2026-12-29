@@ -181,6 +181,35 @@ test("a renderer that should not render preserves immediate invalidation and the
   }
 })
 
+test("focusElement passes preventScroll so scrollToAnchor lets scrollIntoView control scrolling", () => {
+  const root = document.createElement("div")
+  const calls = []
+
+  for (const [id, tabindex] of [["without-tabindex", null], ["with-tabindex", "0"]]) {
+    const target = document.createElement("div")
+    target.id = id
+    if (tabindex !== null) target.setAttribute("tabindex", tabindex)
+    target.focus = (options) => calls.push(["focus", id, options, target.getAttribute("tabindex")])
+    target.scrollIntoView = () => calls.push(["scrollIntoView", id])
+    root.append(target)
+  }
+
+  const view = createView()
+  view.snapshot = { getElementForAnchor: (anchor) => root.querySelector(`#${anchor}`) }
+
+  view.scrollToAnchor("without-tabindex")
+  view.scrollToAnchor("with-tabindex")
+
+  assert.deepEqual(calls, [
+    ["focus", "without-tabindex", { preventScroll: true }, "-1"],
+    ["scrollIntoView", "without-tabindex"],
+    ["focus", "with-tabindex", { preventScroll: true }, "0"],
+    ["scrollIntoView", "with-tabindex"]
+  ])
+  assert.isFalse(root.querySelector("#without-tabindex").hasAttribute("tabindex"))
+  assert.strictEqual(root.querySelector("#with-tabindex").getAttribute("tabindex"), "0")
+})
+
 function createView(delegate = {}) {
   return new View({
     allowsImmediateRender: () => true,

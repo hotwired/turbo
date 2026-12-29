@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 import {
   clickWithoutScrolling,
+  isScrolledToSelector,
   nextBeat,
   nextEventNamed,
   readEventLogs,
@@ -80,6 +81,19 @@ test("Turbo history restores the exact scroll position immediately despite smoot
     pathname: "/src/tests/fixtures/scroll_restoration_with_smooth_scroll.html",
     ...expectedPosition
   })
+})
+
+test("anchor navigation with smooth scroll CSS does not jump immediately when focusing the target", async ({ page }) => {
+  await page.goto("/src/tests/fixtures/scroll_restoration_with_smooth_scroll.html")
+  await readEventLogs(page)
+
+  const yAtLoad = await page.evaluate(() => new Promise((resolve) => {
+    addEventListener("turbo:load", () => resolve(window.scrollY), { once: true })
+    window.Turbo.visit("/src/tests/fixtures/scroll_restoration_with_smooth_scroll.html?anchor=1#three")
+  }))
+
+  expect(yAtLoad).toEqual(0)
+  await expect.poll(() => isScrolledToSelector(page, "#three")).toEqual(true)
 })
 
 async function assertScrollsToTopAfterFrameNavigation(page, action) {
