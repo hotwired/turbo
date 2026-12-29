@@ -125,6 +125,23 @@ test("moves permanent elements to the new page without moveBefore", async ({ pag
   ])
 })
 
+test("renders a frame in a shadow root while its permanent element has focus", async ({ page }) => {
+  await page.evaluate(() => {
+    const host = document.createElement("div")
+    host.id = "shadow-frame-host"
+    host.attachShadow({ mode: "open" }).innerHTML = `
+      <turbo-frame id="navigable-frame">
+        <div id="permanent-iframe-in-frame" data-turbo-permanent><input></div>
+      </turbo-frame>
+    `
+    document.getElementById("navigable-frame").replaceWith(host)
+    host.shadowRoot.querySelector("input").focus()
+    host.shadowRoot.querySelector("turbo-frame").src = "/src/tests/fixtures/permanent_state_destination.html"
+  })
+
+  await expect(page.locator("#shadow-frame-host #frame-destination")).toBeVisible()
+})
+
 test("keeps permanent elements in the page when rendering fails", async ({ page }) => {
   await page.evaluate(() => {
     addEventListener("turbo:before-render", (event) => {

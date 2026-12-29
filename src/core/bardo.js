@@ -131,7 +131,7 @@ function canHold(element) {
     typeof element.moveBefore == "function" &&
     element.isConnected &&
     // Moving the focused element into the holder crashes the page in Chrome
-    !element.contains(document.activeElement) &&
+    !element.contains(element.getRootNode().activeElement) &&
     // Custom elements that do not implement connectedMoveCallback() are
     // disconnected and connected on each move. Moving them in and out of the
     // holder would do that twice, instead of once.
