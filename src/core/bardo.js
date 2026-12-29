@@ -7,11 +7,10 @@ export class Bardo {
     bardo.enter()
     try {
       await callback()
-    } catch (error) {
+      bardo.leave()
+    } finally {
       bardo.release()
-      throw error
     }
-    bardo.leave()
   }
 
   constructor(delegate, permanentElementMap) {
@@ -23,9 +22,8 @@ export class Bardo {
     for (const id in this.permanentElementMap) {
       const [currentPermanentElement, newPermanentElement] = this.permanentElementMap[id]
       this.delegate.enteringBardo(currentPermanentElement, newPermanentElement)
-      if (this.replaceNewPermanentElementWithPlaceholder(newPermanentElement)) {
-        this.holdCurrentPermanentElement(currentPermanentElement)
-      }
+      this.replaceNewPermanentElementWithPlaceholder(newPermanentElement)
+      this.holdCurrentPermanentElement(currentPermanentElement)
     }
   }
 
@@ -36,69 +34,39 @@ export class Bardo {
       this.replacePlaceholderWithPermanentElement(currentPermanentElement)
       this.delegate.leavingBardo(currentPermanentElement)
     }
-    this.#holder?.host.remove()
   }
 
   release() {
     for (const [permanentElement, marker] of this.#markers) {
-      if (marker.parentNode) {
-        moveBefore(marker.parentNode, permanentElement, marker)
-        marker.remove()
-      }
+      replaceByMoving(marker, permanentElement)
     }
     this.#holder?.host.remove()
   }
 
   replaceNewPermanentElementWithPlaceholder(permanentElement) {
-    if (permanentElement.parentNode) {
-      const placeholder = createPlaceholderForPermanentElement(permanentElement)
-      permanentElement.replaceWith(placeholder)
-      return true
-    } else {
-      return false
-    }
+    const placeholder = createPlaceholderForPermanentElement(permanentElement)
+    permanentElement.replaceWith(placeholder)
   }
 
-  // Keep the current element in the document while the new content replaces
-  // the old, so that the browser keeps its state: a loaded iframe, a running
-  // animation, an open popover, or a custom element that implements
-  // connectedMoveCallback(). A marker keeps its place in the old content, for
-  // the clone that the snapshot cache sees.
   holdCurrentPermanentElement(permanentElement) {
     if (this.delegate.canHoldPermanentElements && canHold(permanentElement) && !this.#isWithinPermanentElement(permanentElement)) {
       this.#holder ??= createHolder()
       const marker = document.createComment("turbo-permanent")
       permanentElement.before(marker)
-
-      try {
-        this.#holder.moveBefore(permanentElement, null)
-        this.#markers.set(permanentElement, marker)
-      } catch {
-        marker.remove()
-      }
+      this.#holder.moveBefore(permanentElement, null)
+      this.#markers.set(permanentElement, marker)
     }
   }
 
   replaceCurrentPermanentElementWithClone(permanentElement) {
     const clone = permanentElement.cloneNode(true)
-    const marker = this.#markers.get(permanentElement)
-
-    if (marker) {
-      marker.replaceWith(clone)
-    } else {
-      permanentElement.replaceWith(clone)
-    }
+    const marker = this.#markers.get(permanentElement) ?? permanentElement
+    marker.replaceWith(clone)
   }
 
   replacePlaceholderWithPermanentElement(permanentElement) {
     const placeholder = this.getPlaceholderById(permanentElement.id)
-
-    if (placeholder && this.#markers.has(permanentElement)) {
-      moveBefore(placeholder.parentNode, permanentElement, placeholder)
-      placeholder.remove()
-    } else {
-      placeholder?.replaceWith(permanentElement)
-    }
+    if (placeholder) replaceByMoving(placeholder, permanentElement)
   }
 
   getPlaceholderById(id) {
@@ -135,8 +103,6 @@ function createPlaceholderForPermanentElement(permanentElement) {
   return element
 }
 
-// The holder is a shadow root, so that MutationObservers of the document (and
-// Stimulus) see one removal and one addition, as when the element is inserted.
 function createHolder() {
   const host = document.createElement("div")
   host.hidden = true
@@ -148,17 +114,11 @@ function canHold(element) {
   return (
     typeof element.moveBefore == "function" &&
     element.isConnected &&
-    // Moving the focused element into the holder crashes the page in Chrome
     !element.contains(element.getRootNode().activeElement) &&
-    // Custom elements that do not implement connectedMoveCallback() are
-    // disconnected and connected on each move. Moving them in and out of the
-    // holder would do that twice, instead of once.
     canMoveWithoutReconnecting(element)
   )
 }
 
-// Checks the element, its descendants, and the elements in their open shadow
-// roots. Closed shadow roots cannot be checked.
 function canMoveWithoutReconnecting(root) {
   return [root, ...root.querySelectorAll("*")].every((element) => {
     const definition = customElements.get(element.getAttribute("is") || element.localName)
@@ -168,10 +128,11 @@ function canMoveWithoutReconnecting(root) {
   })
 }
 
-function moveBefore(parentNode, node, referenceNode) {
+function replaceByMoving(node, element) {
   try {
-    parentNode.moveBefore(node, referenceNode)
+    node.parentNode.moveBefore(element, node)
+    node.remove()
   } catch {
-    parentNode.insertBefore(node, referenceNode)
+    node.replaceWith(element)
   }
 }

@@ -17,8 +17,6 @@ export class StreamSourceElement extends HTMLElement {
     }
   }
 
-  // Moving the element within the document (with Element.moveBefore()) keeps
-  // its connection open.
   connectedMoveCallback() {
     if (this.streamSource?.readyState > this.streamSource?.OPEN) {
       this.disconnectedCallback()

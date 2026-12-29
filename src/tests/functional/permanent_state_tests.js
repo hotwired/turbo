@@ -230,6 +230,25 @@ test("keeps permanent elements in the page when rendering fails", async ({ page 
   await expect(page.locator("body > #permanent-iframe")).toBeVisible()
 })
 
+test("keeps the state of a held permanent element when rendering fails", async ({ page }) => {
+  test.skip(!(await canMoveElements(page)), "This browser cannot move elements while keeping their state")
+
+  await markIframe(page, "#permanent-iframe")
+  await page.evaluate(() => {
+    document.body.replaceWith = () => {
+      throw new Error("Rendering failed")
+    }
+  })
+
+  await page.click("#destination-link")
+  await nextEventNamed(page, "turbo:before-render")
+  await nextBeat()
+
+  await expect(page.locator("body > #permanent-iframe"), "moves the element back").toBeVisible()
+  expect(await iframeMark(page, "#permanent-iframe"), "keeps the iframe's document").toEqual("kept")
+  await expect(page.locator("html > *"), "removes the holder").toHaveCount(2)
+})
+
 async function canMoveElements(page) {
   return page.evaluate(() => typeof Element.prototype.moveBefore == "function")
 }
