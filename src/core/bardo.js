@@ -65,7 +65,7 @@ export class Bardo {
   // connectedMoveCallback(). A marker keeps its place in the old content, for
   // the clone that the snapshot cache sees.
   holdCurrentPermanentElement(permanentElement) {
-    if (canHold(permanentElement) && !this.#isWithinPermanentElement(permanentElement)) {
+    if (this.delegate.canHoldPermanentElements && canHold(permanentElement) && !this.#isWithinPermanentElement(permanentElement)) {
       this.#holder ??= createHolder()
       const marker = document.createComment("turbo-permanent")
       permanentElement.before(marker)

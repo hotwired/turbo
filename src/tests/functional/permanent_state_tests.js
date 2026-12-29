@@ -166,6 +166,26 @@ test("keeps nested permanent elements together", async ({ page }) => {
   ).toHaveText("Nested")
 })
 
+test("keeps permanent elements in the page during an asynchronous custom render", async ({ page }) => {
+  await page.evaluate(() => {
+    addEventListener("turbo:before-render", (event) => {
+      const { render } = event.detail
+      event.detail.render = async (currentElement, newElement) => {
+        await new Promise((resolve) => (window.finishRendering = resolve))
+        await render(currentElement, newElement)
+      }
+    }, { once: true })
+  })
+
+  await page.click("#destination-link")
+  await page.waitForFunction(() => window.finishRendering)
+  await expect(page.locator("body > #permanent-iframe")).toBeVisible()
+
+  await page.evaluate(() => window.finishRendering())
+  await expect(page.locator("h1")).toHaveText("Permanent state destination")
+  await expect(page.locator("section > #permanent-iframe")).toBeVisible()
+})
+
 test("keeps permanent elements in the page when rendering fails", async ({ page }) => {
   await page.evaluate(() => {
     addEventListener("turbo:before-render", (event) => {
