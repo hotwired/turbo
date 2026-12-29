@@ -12,7 +12,8 @@ import {
   getHistoryMethodForAction,
   getVisitAction,
   removeTemporaryElementsFrom,
-  replaceElementContents
+  replaceElementContents,
+  nextEventLoopTick
 } from "../../util"
 import { FormSubmission, FormSubmissionState } from "../drive/form_submission"
 import { Snapshot } from "../snapshot"
@@ -84,6 +85,18 @@ export class FrameController {
             if (formSubmission.isSafe) formSubmission.stop()
           }
         }
+      }
+    }
+  }
+
+  async connectedMove() {
+    await nextEventLoopTick()
+
+    if (this.isActive && !this.complete && !this.#currentFetchRequest) {
+      if (this.loadingStyle == FrameLoadingStyle.lazy) {
+        this.#observeLazyLoad()
+      } else {
+        this.#loadSourceURL()
       }
     }
   }

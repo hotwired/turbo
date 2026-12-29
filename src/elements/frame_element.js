@@ -41,6 +41,10 @@ export class FrameElement extends HTMLElement {
     this.delegate.disconnect()
   }
 
+  connectedMoveCallback() {
+    this.delegate.connectedMove()
+  }
+
   reload() {
     return this.delegate.sourceURLReloaded()
   }

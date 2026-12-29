@@ -17,6 +17,13 @@ export class StreamSourceElement extends HTMLElement {
     }
   }
 
+  connectedMoveCallback() {
+    if (this.streamSource?.readyState > this.streamSource?.OPEN) {
+      this.disconnectedCallback()
+      this.connectedCallback()
+    }
+  }
+
   get src() {
     return this.getAttribute("src") || ""
   }

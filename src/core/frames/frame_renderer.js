@@ -17,7 +17,8 @@ export class FrameRenderer extends Renderer {
 
   async render() {
     await nextRepaint()
-    this.preservingPermanentElements(() => {
+    this.delegate.willRenderFrame(this.currentElement, this.newElement)
+    await this.preservingPermanentElements(() => {
       this.loadFrameElement()
     })
     this.scrollFrameIntoView()
@@ -28,7 +29,6 @@ export class FrameRenderer extends Renderer {
   }
 
   loadFrameElement() {
-    this.delegate.willRenderFrame(this.currentElement, this.newElement)
     this.renderElement(this.currentElement, this.newElement)
   }
 

@@ -58,6 +58,10 @@ export class Renderer {
 
   // Bardo delegate
 
+  get canHoldPermanentElements() {
+    return this.renderElement === this.constructor.renderElement
+  }
+
   enteringBardo(currentPermanentElement) {
     if (this.#activeElement) return
 
