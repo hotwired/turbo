@@ -158,7 +158,7 @@ export class FrameController {
     }
   }
 
-  async loadResponse(fetchResponse, requestURL, { proposedVisit = null, shouldMorphFrame = false } = {}) {
+  async loadResponse(fetchResponse, requestURL, { proposedVisit = null, shouldMorphFrame = false, responseHTML } = {}) {
     if (fetchResponse.redirected || (fetchResponse.succeeded && fetchResponse.isHTML)) {
       const responseURL = expandURL(fetchResponse.response.url)
       if (!fetchResponse.redirected && !responseURL.hash && requestURL) {
@@ -169,7 +169,7 @@ export class FrameController {
     if (proposedVisit) proposedVisit.location = expandURL(this.sourceURL || requestURL)
 
     try {
-      const responseHTML = await fetchResponse.responseHTML
+      responseHTML ??= await fetchResponse.responseHTML
       if (responseHTML) {
         if (proposedVisit) {
           proposedVisit.response = {
@@ -411,20 +411,28 @@ export class FrameController {
   async #loadFailedFormSubmissionResponse(formSubmission, fetchResponse) {
     const { frame: targetFrame, initialSrc } = this.#formSubmissionContexts.get(formSubmission) ?? {}
     let frame = this.element
+    let responseHTML
 
     // Render errors next to the form when possible, and in the frame it targets otherwise.
     // Other failures are often full pages, where the targeted frame is part of the layout.
     if (targetFrame && targetFrame !== frame && fetchResponse.statusCode === 422) {
-      const { body } = parseHTMLDocument((await fetchResponse.responseHTML) || "")
-      const isCurrent = this.formSubmission === formSubmission && targetFrame.isConnected && targetFrame.src === initialSrc
-      if (isCurrent && !containsFrame(body, frame) && containsFrameContent(body, targetFrame)) {
-        frame = targetFrame
+      // A turbo:submit-end listener can consume the body in the meantime, so read it only once.
+      responseHTML = await fetchResponse.responseHTML
+      const { body } = parseHTMLDocument(responseHTML || "")
+      if (!containsFrame(body, frame) && containsFrameContent(body, targetFrame)) {
+        const isCurrent = this.formSubmission === formSubmission && targetFrame.isConnected && targetFrame.src === initialSrc
+        if (isCurrent) {
+          frame = targetFrame
+        } else if (frame.contains(targetFrame)) {
+          // Reporting a missing frame would replace this one, including the newer content inside of it.
+          return
+        }
       }
     }
 
     frame.delegate.#pendingMorphRefresh = false
     frame.delegate.#resolveLazyLoadPromise = null
-    await frame.delegate.loadResponse(fetchResponse, formSubmission.fetchRequest.url)
+    await frame.delegate.loadResponse(fetchResponse, formSubmission.fetchRequest.url, { responseHTML })
   }
 
   #observeLazyLoad() {

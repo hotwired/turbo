@@ -194,6 +194,21 @@ for (const [description, ownFrame] of [
   })
 }
 
+for (const [description, frameId, response] of [
+  ["the form's own frame", "source-a", `<turbo-frame id="source-a">Name is missing</turbo-frame><turbo-frame id="destination">Unrelated</turbo-frame>`],
+  ["the targeted frame", "destination", `<turbo-frame id="destination">Name is missing</turbo-frame>`]
+]) {
+  test(`a failed submission renders in ${description} when a turbo:submit-end listener reads the response`, async ({ page }) => {
+    await respondToSubmissions(page, response, 422)
+    await page.evaluate(() => {
+      addEventListener("turbo:submit-end", ({ detail: { fetchResponse } }) => fetchResponse.response.text(), { once: true })
+    })
+    await submitForm(page, "form-a")
+
+    await expect(page.locator(`#${frameId}`)).toHaveText("Name is missing")
+  })
+}
+
 for (const [description, status, frame] of [
   ["is empty", 422, `<turbo-frame id="destination"> </turbo-frame>`],
   ["loads its content", 422, `<turbo-frame id="destination" src="/cart">Loading</turbo-frame>`],
@@ -249,6 +264,33 @@ test("a failed submission does not replace a page that was loaded into the targe
   await expect.poll(() => pageErrors.get(page).splice(0).length).toEqual(1)
 })
 
+for (const [description, loadNewerPage] of [
+  ["a page that was loaded", (frame) => frame.src = "/newer.html"],
+  ["the result of a newer submission", (frame) => {
+    const form = frame.closest("form")
+    form.action = "/newer.html"
+    form.requestSubmit()
+  }]
+]) {
+  test(`a failed submission keeps the form and ${description} in a targeted frame inside of it`, async ({ page }) => {
+    await page.route("**/newer.html*", (route) => {
+      return route.fulfill({ contentType: "text/html", body: `<turbo-frame id="destination"><h2>Newer page</h2></turbo-frame>` })
+    })
+    await page.locator("#form-a").evaluate((form) => form.append(document.getElementById("destination")))
+    await respondToSubmissions(page, `<turbo-frame id="destination"><h2>Name is missing</h2></turbo-frame>`, 422)
+    await holdResponseHTML(page)
+    await submitForm(page, "form-a")
+    await submissionEnded(page, "form-a")
+
+    await page.locator("#destination").evaluate(loadNewerPage)
+    await expect(page.locator("#destination")).toHaveText("Newer page")
+
+    await page.evaluate(() => window.finishResponse())
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)))
+    await expect(page.locator("#form-a #destination")).toHaveText("Newer page")
+  })
+}
+
 for (const [description, formId, stream] of [
   ["from the same form", "form-a", false],
   ["from another frame", "form-c", false],
@@ -259,14 +301,7 @@ for (const [description, formId, stream] of [
     await expect(page.locator("#destination")).toHaveText("Updated destination")
 
     await respondToSubmissions(page, `<turbo-frame id="destination"><h2>Name is missing</h2></turbo-frame>`, 422)
-    await page.evaluate(() => {
-      window.frameFormEvents = []
-      addEventListener("turbo:before-fetch-response", ({ detail: { fetchResponse } }) => {
-        const { responseHTML } = fetchResponse
-        const held = new Promise((resolve) => window.finishResponse = () => resolve(responseHTML))
-        Object.defineProperty(fetchResponse, "responseHTML", { value: held })
-      }, { once: true })
-    })
+    await holdResponseHTML(page)
     await submitForm(page, "form-a")
     await submissionEnded(page, "form-a")
 
@@ -289,6 +324,17 @@ for (const [description, formId, stream] of [
 async function respondToSubmissions(page, body, status, contentType = "text/html") {
   await page.route("**/frames/form_submission_target.html?*", (route) => {
     return route.fulfill({ status, contentType, body })
+  })
+}
+
+async function holdResponseHTML(page) {
+  await page.evaluate(() => {
+    window.frameFormEvents = []
+    addEventListener("turbo:before-fetch-response", ({ detail: { fetchResponse } }) => {
+      const { responseHTML } = fetchResponse
+      const held = new Promise((resolve) => window.finishResponse = () => resolve(responseHTML))
+      Object.defineProperty(fetchResponse, "responseHTML", { value: held })
+    }, { once: true })
   })
 }
 
