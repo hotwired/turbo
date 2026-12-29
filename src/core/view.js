@@ -29,10 +29,10 @@ export class View {
   focusElement(element) {
     if (element instanceof HTMLElement) {
       if (element.hasAttribute("tabindex")) {
-        element.focus()
+        element.focus({ preventScroll: true })
       } else {
         element.setAttribute("tabindex", "-1")
-        element.focus()
+        element.focus({ preventScroll: true })
         element.removeAttribute("tabindex")
       }
     }
