@@ -54,7 +54,7 @@ export class FrameRedirector {
   #shouldSubmit(form, submitter) {
     const action = getAction(form, submitter)
     const meta = this.element.ownerDocument.querySelector(`meta[name="turbo-root"]`)
-    const rootLocation = expandURL(meta?.content ?? "/")
+    const rootLocation = expandURL(meta?.getAttribute("content") ?? "/")
 
     return this.#shouldRedirect(form, submitter) && locationIsVisitable(action, rootLocation)
   }

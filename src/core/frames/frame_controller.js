@@ -866,7 +866,7 @@ export class FrameController {
 
   get rootLocation() {
     const meta = this.element.ownerDocument.querySelector(`meta[name="turbo-root"]`)
-    const root = meta?.content ?? "/"
+    const root = meta?.getAttribute("content") ?? "/"
     return expandURL(root)
   }
 

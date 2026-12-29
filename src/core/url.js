@@ -26,7 +26,8 @@ export function getExtension(url) {
 
 export function isPrefixedBy(baseURL, url) {
   const prefix = addTrailingSlash(url.origin + url.pathname)
-  return addTrailingSlash(baseURL.href) === prefix || baseURL.href.startsWith(prefix)
+  const target = baseURL.href.split(/[?#]/, 1)[0]
+  return addTrailingSlash(target) === prefix || target.startsWith(prefix)
 }
 
 export function locationIsVisitable(location, rootLocation) {
