@@ -74,9 +74,12 @@ async function withAutofocusFromFragment(fragment, callback) {
 }
 
 async function withPreservedFocus(callback) {
+  const { activeElement } = document
+  // When several elements share an ID, it only leads back to the first one
+  const idFindsActiveElement = activeElement?.id && document.getElementById(activeElement.id) == activeElement
   const [activeElementBeforeRender, activeElementAfterRender] = await around(callback, () => document.activeElement)
 
-  const restoreFocusTo = activeElementBeforeRender && activeElementBeforeRender.id
+  const restoreFocusTo = idFindsActiveElement && activeElementBeforeRender.id
 
   if (restoreFocusTo && (activeElementAfterRender == null || activeElementAfterRender == document.body)) {
     const elementToFocus = document.getElementById(restoreFocusTo)
