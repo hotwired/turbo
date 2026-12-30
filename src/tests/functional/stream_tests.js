@@ -229,6 +229,51 @@ test("replacing the focused input after focus has moved elsewhere keeps the new 
   expect(activeElementId).toEqual("moved-focus")
 })
 
+test("replacing the focused element does not focus or scroll to an earlier element with the same id", async ({ page }) => {
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div style="height: 200vh"></div><div id="row" style="height: 100px"><input id="container-element"></div>`
+    )
+  })
+  await page.locator("#row input").focus()
+
+  const { scrollBefore, scrollAfter } = await page.evaluate(async () => {
+    const scrollBefore = window.scrollY
+
+    window.Turbo.renderStreamMessage(`
+      <turbo-stream action="replace" target="row">
+        <template><div id="row" style="height: 100px">Done</div></template>
+      </turbo-stream>
+    `)
+
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    return { scrollBefore, scrollAfter: window.scrollY }
+  })
+
+  await expect(page.locator("#row")).toHaveText("Done")
+  await expect(page.locator("#container-element")).not.toBeFocused()
+  expect(scrollBefore).toBeGreaterThan(0)
+  expect(scrollAfter).toEqual(scrollBefore)
+})
+
+test("replacing the focused element restores focus when a later element has the same id", async ({ page }) => {
+  await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", `<input id="container-element">`))
+  await page.locator("#container input").focus()
+
+  await page.evaluate(() => {
+    window.Turbo.renderStreamMessage(`
+      <turbo-stream action="update" target="container">
+        <template><textarea id="container-element"></textarea></template>
+      </turbo-stream>
+    `)
+  })
+
+  await expect(page.locator("textarea#container-element")).toBeFocused()
+})
+
 test("dispatches a turbo:before-morph-element & turbo:morph-element for each morph stream action", async ({ page }) => {
   await page.evaluate(() => {
     window.Turbo.renderStreamMessage(`
